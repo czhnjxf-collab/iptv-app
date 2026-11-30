@@ -303,8 +303,6 @@ class PlayerActivity : ComponentActivity() {
             true,
         )
         p.trackSelectionParameters = applyCap(p.trackSelectionParameters.buildUpon())
-            .setExceedVideoConstraintsIfNecessary(true)
-            .setExceedRendererCapabilitiesIfNecessary(true)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
 
@@ -565,8 +563,6 @@ class PlayerActivity : ComponentActivity() {
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                .setExceedVideoConstraintsIfNecessary(true)
-                .setExceedRendererCapabilitiesIfNecessary(true)
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         ).build()
         app.history.add(url, name, logo, group)
