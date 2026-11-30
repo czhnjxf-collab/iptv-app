@@ -1,0 +1,101 @@
+package com.iptv.player.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowCompat
+import com.iptv.player.R
+
+/** Condensed numerals: the channel-number voice of the app. */
+val NumFont = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL))
+
+class Palette(
+    val name: String,
+    val primary: Color,
+    val secondary: Color,
+    val darkBg: Color,
+    val darkSurface: Color,
+    val lightBg: Color,
+    val bgRes: Int? = null,
+)
+
+// Flat "control room" palettes: warm-neutral ink grounds, one signal accent each. No wallpaper art.
+val Palettes = listOf(
+    Palette("عنبر", Color(0xFFFFB020), Color(0xFFFFD580), Color(0xFF0E0D0B), Color(0xFF191714), Color(0xFFF7F3EA)),
+)
+
+class Extras(val dark: Boolean, val palette: Palette)
+
+val LocalExtras = staticCompositionLocalOf { Extras(true, Palettes[0]) }
+
+@Composable
+fun IptvTheme(themeId: Int, dark: Boolean, rtl: Boolean = true, content: @Composable () -> Unit) {
+    val p = Palettes[themeId.coerceIn(0, Palettes.lastIndex)]
+    val onPrimary = if (p.primary.luminance() > 0.4f) Color(0xFF101010) else Color.White
+    val scheme = if (dark) {
+        darkColorScheme(
+            primary = p.primary, onPrimary = onPrimary,
+            secondary = p.secondary, onSecondary = Color(0xFF101010),
+            background = p.darkBg, onBackground = Color(0xFFF1EEE8),
+            surface = p.darkSurface, onSurface = Color(0xFFF1EEE8),
+            surfaceVariant = p.darkSurface, onSurfaceVariant = Color(0xFF9A968D),
+            outline = Color(0xFF3A3731),
+        )
+    } else {
+        lightColorScheme(
+            primary = p.primary, onPrimary = onPrimary,
+            secondary = p.secondary, onSecondary = Color(0xFF101010),
+            background = p.lightBg, onBackground = Color(0xFF121626),
+            surface = Color.White, onSurface = Color(0xFF121626),
+            surfaceVariant = Color(0xFFE9ECF7), onSurfaceVariant = Color(0xFF55607F),
+            outline = Color(0xFFB9C0D8),
+        )
+    }
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val w = (view.context as? android.app.Activity)?.window
+            if (w != null) {
+                val c = WindowCompat.getInsetsController(w, view)
+                c.isAppearanceLightStatusBars = !dark
+                c.isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+    CompositionLocalProvider(
+        LocalExtras provides Extras(dark, p),
+        LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+    ) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
+
+/** Flat ground. The only depth is a faint accent glow at the top edge, like a screen left on in a dark room. */
+@Composable
+fun AppBackground(modifier: Modifier = Modifier) {
+    val ex = LocalExtras.current
+    val p = ex.palette
+    Box(
+        modifier.fillMaxSize().background(if (ex.dark) p.darkBg else p.lightBg)
+            .background(Brush.verticalGradient(listOf(p.primary.copy(alpha = if (ex.dark) 0.07f else 0.05f), Color.Transparent), endY = 700f))
+    )
+}
