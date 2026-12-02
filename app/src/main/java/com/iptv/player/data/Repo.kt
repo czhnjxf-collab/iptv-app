@@ -423,11 +423,27 @@ class Repo(private val ctx: Context, private val db: AppDb) {
     }
 
     // ---- backup / restore ----
-    suspend fun exportJson(): String = withContext(Dispatchers.IO) {
-        val o = JSONObject().put("version", 1)
+    class Restored(val pending: List<Triple<String, String, Boolean>>, val orders: Map<String, List<String>>, val activeSource: String)
+
+    /**
+     * Full backup (version 2): settings, playlists (with their manual channel order), favorites,
+     * watch history, saved playback positions and the last-played item.
+     */
+    suspend fun exportJson(settings: Settings, history: List<HistItem>): String = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("version", 2).put("app", "IPTV").put("createdAt", System.currentTimeMillis())
+        val all = dao.playlistsOnce()
+        val activeSrc = all.firstOrNull { it.id == settings.activePlaylist }?.source ?: ""
+        o.put("settings", JSONObject()
+            .put("theme", settings.theme).put("mode", settings.mode).put("maxHeight", settings.maxHeight)
+            .put("autoUpdate", settings.autoUpdate).put("pin", settings.pin)
+            .put("mirror", settings.mirror).put("flip", settings.flip).put("lockRotation", settings.lockRotation)
+            .put("activePlaylistSource", activeSrc)
+            .put("lastUrl", settings.lastUrl).put("lastName", settings.lastName).put("lastLogo", settings.lastLogo))
         val pls = JSONArray()
-        dao.playlistsOnce().filter { !it.isFile }.forEach {
-            pls.put(JSONObject().put("name", it.name).put("source", it.source))
+        all.forEach {
+            val order = JSONArray(dao.orderedBaseNames(it.id))
+            pls.put(JSONObject().put("name", it.name).put("source", it.source).put("isFile", it.isFile)
+                .put("count", it.count).put("channelOrder", order))
         }
         val favs = JSONArray()
         dao.allFavorites().forEach {
@@ -436,11 +452,19 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                     .put("logo", it.logo ?: "").put("group", it.groupTitle).put("at", it.addedAt)
             )
         }
-        o.put("playlists", pls).put("favorites", favs).toString()
+        val hist = JSONArray()
+        history.forEach { hist.put(JSONObject().put("url", it.url).put("name", it.name).put("logo", it.logo ?: "").put("group", it.group)) }
+        val resume = JSONObject()
+        ctx.getSharedPreferences("resume", Context.MODE_PRIVATE).all.forEach { (k, v) -> if (v is Long) resume.put(k, v) }
+        o.put("playlists", pls).put("favorites", favs).put("history", hist).put("resumePositions", resume)
+        o.toString(2)
     }
 
-    /** Restores favorites immediately; returns playlists (name, url) that still need importing. */
-    suspend fun restoreJson(json: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    /**
+     * Restores settings, favorites, history and positions immediately. Returns the playlists that
+     * still need importing plus the manual channel order for every playlist (keyed by source).
+     */
+    suspend fun restoreJson(json: String, prefs: Prefs, history: HistoryStore): Restored = withContext(Dispatchers.IO) {
         val o = JSONObject(json)
         val favs = o.optJSONArray("favorites") ?: JSONArray()
         val list = ArrayList<Favorite>()
@@ -457,14 +481,42 @@ class Repo(private val ctx: Context, private val db: AppDb) {
             )
         }
         dao.addFavorites(list)
+
+        o.optJSONObject("settings")?.let { st ->
+            if (st.has("theme")) prefs.setTheme(st.getInt("theme"))
+            if (st.has("mode")) prefs.setMode(st.getInt("mode"))
+            if (st.has("maxHeight")) prefs.setMaxHeight(st.getInt("maxHeight"))
+            if (st.has("autoUpdate")) prefs.setAutoUpdate(st.getBoolean("autoUpdate"))
+            if (st.has("pin")) prefs.setPin(st.getString("pin"))
+            if (st.has("mirror")) prefs.setMirror(st.getBoolean("mirror"))
+            if (st.has("flip")) prefs.setFlip(st.getBoolean("flip"))
+            if (st.has("lockRotation")) prefs.setLockRotation(st.getBoolean("lockRotation"))
+            val lu = st.optString("lastUrl", "")
+            if (lu.isNotBlank()) prefs.setLast(lu, st.optString("lastName", ""), st.optString("lastLogo", "").ifBlank { null })
+        }
+        o.optJSONArray("history")?.let { h ->
+            history.replaceAll((0 until h.length()).map {
+                val x = h.getJSONObject(it)
+                HistItem(x.getString("url"), x.optString("name"), x.optString("logo").ifBlank { null }, x.optString("group"))
+            })
+        }
+        o.optJSONObject("resumePositions")?.let { r ->
+            val ed = ctx.getSharedPreferences("resume", Context.MODE_PRIVATE).edit()
+            r.keys().forEach { k -> ed.putLong(k, r.getLong(k)) }
+            ed.apply()
+        }
+
         val have = dao.playlistsOnce().map { it.source }.toSet()
         val pls = o.optJSONArray("playlists") ?: JSONArray()
-        val out = ArrayList<Pair<String, String>>()
+        val out = ArrayList<Triple<String, String, Boolean>>()
+        val orders = HashMap<String, List<String>>()
         for (i in 0 until pls.length()) {
             val p = pls.getJSONObject(i)
             val src = p.getString("source")
-            if (src !in have) out.add(p.optString("name", "قائمة") to src)
+            val ord = p.optJSONArray("channelOrder")
+            if (ord != null && ord.length() > 0) orders[src] = (0 until ord.length()).map { ord.getString(it) }
+            if (src !in have) out.add(Triple(p.optString("name", "قائمة"), src, p.optBoolean("isFile", false)))
         }
-        out
+        Restored(out, orders, o.optJSONObject("settings")?.optString("activePlaylistSource", "") ?: "")
     }
 }

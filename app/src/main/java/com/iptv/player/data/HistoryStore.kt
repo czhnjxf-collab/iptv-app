@@ -30,6 +30,9 @@ class HistoryStore(ctx: Context) {
     }
 
     @Synchronized
+    fun replaceAll(list: List<HistItem>) { val l = list.take(40); _items.value = l; save(l) }
+
+    @Synchronized
     fun clear() { _items.value = emptyList(); save(emptyList()) }
 
     private fun save(list: List<HistItem>) {

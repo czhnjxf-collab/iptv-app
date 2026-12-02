@@ -296,7 +296,7 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun backupTo(uri: Uri) {
         viewModelScope.launch {
             try {
-                val json = repo.exportJson()
+                val json = repo.exportJson(settings.value ?: Settings(), a.history.items.value)
                 withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use {
                         it.write(json.toByteArray(Charsets.UTF_8))
@@ -316,9 +316,16 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                     getApplication<Application>().contentResolver.openInputStream(uri)
                         ?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
                 }
-                val pending = repo.restoreJson(json)
-                msgChannel.trySend("تمت استعادة المفضلة")
-                for ((n, s) in pending) runImport(null, n, s, false)
+                val r = repo.restoreJson(json, prefs, a.history)
+                msgChannel.trySend("تمت استعادة الإعدادات والمفضلة والسجل، جاري تحميل القوائم")
+                var failed = 0
+                for ((n, src, isFile) in r.pending) {
+                    runImport(null, n, src, isFile)
+                    if (importState.value is ImportState.Failed) { failed++; importState.value = ImportState.Idle }
+                }
+                for (p in dao.playlistsOnce()) r.orders[p.source]?.let { repo.saveChannelOrder(p.id, it) }
+                dao.playlistsOnce().firstOrNull { it.source == r.activeSource }?.let { prefs.setActive(it.id) }
+                msgChannel.trySend(if (failed == 0) "تمت استعادة النسخة الاحتياطية كاملة" else "تمت الاستعادة، وتعذر تحميل $failed قائمة (ملفات محلية أو روابط لا تعمل)")
             } catch (e: Exception) {
                 msgChannel.trySend("ملف النسخة الاحتياطية غير صالح")
             }

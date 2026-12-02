@@ -99,6 +99,9 @@ interface AppDao {
     @Query("SELECT * FROM channels WHERE playlistId = :pid AND kind = :kind ORDER BY sortOrder ASC, id ASC LIMIT :n")
     suspend fun firstChannels(pid: Long, kind: Int, n: Int): List<Channel>
 
+    @Query("SELECT baseName FROM channels WHERE playlistId = :pid AND sortOrder > 0 GROUP BY baseName COLLATE NOCASE ORDER BY MIN(sortOrder)")
+    suspend fun orderedBaseNames(pid: Long): List<String>
+
     @Query("DELETE FROM channels WHERE playlistId = :pid AND baseName = :baseName COLLATE NOCASE")
     suspend fun deleteChannelGroup(pid: Long, baseName: String)
 
