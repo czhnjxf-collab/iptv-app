@@ -85,6 +85,17 @@ interface AppDao {
     )
     fun channelGroupsList(pid: Long, kind: Int, grp: String, q: String): Flow<List<ChannelGroupItem>>
 
+    /** Same filter as [channels], sorted A-Z by name (opt-in: not index-backed). */
+    @Query(
+        """SELECT * FROM channels
+           WHERE playlistId = :pid
+             AND (:kind < 0 OR kind = :kind)
+             AND (:grp = '' OR groupTitle = :grp)
+             AND (:q = '' OR name LIKE '%' || :q || '%')
+           ORDER BY name COLLATE NOCASE ASC, id ASC"""
+    )
+    fun channelsAz(pid: Long, kind: Int, grp: String, q: String): PagingSource<Int, Channel>
+
     /** Categories (group-title) with counts. One-shot: callers refresh it when an import finishes. */
     @Query(
         """SELECT groupTitle AS title, COUNT(*) AS cnt, MAX(logo) AS sampleLogo
@@ -169,6 +180,9 @@ interface AppDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addFavorites(list: List<Favorite>)
+
+    @Query("UPDATE favorites SET addedAt = :at WHERE url = :url")
+    suspend fun setFavoriteTime(url: String, at: Long)
 
     @Query("DELETE FROM favorites WHERE url = :url")
     suspend fun removeFavorite(url: String)

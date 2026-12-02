@@ -55,7 +55,7 @@ sealed interface ImportState {
     data class Failed(val msg: String) : ImportState
 }
 
-private data class Filter(val pid: Long, val kind: Int, val group: String, val q: String, val busy: Boolean = false)
+private data class Filter(val pid: Long, val kind: Int, val group: String, val q: String, val busy: Boolean = false, val alpha: Boolean = false)
 private data class ServerFilter(val pid: Long, val kind: Int, val group: String, val channelName: String?)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -95,12 +95,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     // While an import runs nothing observes the channels table (no re-query per change); the
     // old list stays on screen and everything refreshes once when the import ends.
     val channels: Flow<PagingData<Channel>> =
-        combine(pidFlow, kind, group, query.debounce { if (it.isEmpty()) 0L else 300L }, importing) { pid, k, g, q, imp ->
-            Filter(pid, k, g, q.trim(), imp)
+        combine(pidFlow, kind, group, query.debounce { if (it.isEmpty()) 0L else 300L }, combine(importing, settings.map { it?.sortAlpha == true }.distinctUntilChanged()) { i, a -> i to a }) { pid, k, g, q, st ->
+            Filter(pid, k, g, q.trim(), st.first, st.second)
         }.flatMapLatest { f ->
             if (f.busy) kotlinx.coroutines.flow.emptyFlow() else
             Pager(PagingConfig(pageSize = 30, prefetchDistance = 30, enablePlaceholders = false, maxSize = 180)) {
-                dao.channels(f.pid, f.kind, f.group, f.q)
+                if (f.alpha) dao.channelsAz(f.pid, f.kind, f.group, f.q) else dao.channels(f.pid, f.kind, f.group, f.q)
             }.flow
         }.cachedIn(viewModelScope)
 
@@ -283,6 +283,21 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- settings ----
+    fun setSortAlpha(b: Boolean) = viewModelScope.launch { prefs.setSortAlpha(b) }
+
+    /** Moves a favorite up (-1) or down (+1) by rewriting the saved times in the new order. */
+    fun moveFavorite(url: String, dir: Int) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { dao.allFavorites() }.map { it.url }.toMutableList()
+            val i = list.indexOf(url)
+            val j = i + dir
+            if (i < 0 || j < 0 || j >= list.size) return@launch
+            java.util.Collections.swap(list, i, j)
+            val base = System.currentTimeMillis()
+            withContext(Dispatchers.IO) { list.forEachIndexed { idx, u -> dao.setFavoriteTime(u, base + (list.size - idx)) } }
+        }
+    }
+
     fun setTheme(i: Int) = viewModelScope.launch { prefs.setTheme(i) }
     fun setMode(i: Int) = viewModelScope.launch { prefs.setMode(i) }
     fun setMaxHeight(i: Int) = viewModelScope.launch { prefs.setMaxHeight(i) }

@@ -74,6 +74,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -159,12 +161,25 @@ fun FavoritesScreen(vm: MainVM) {
         )
         Spacer(Modifier.height(8.dp))
         LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
-            items(favs, key = { it.url }) { f ->
-                ChannelRow(
-                    num = null, name = f.name, group = f.groupTitle, logo = f.logo, isFav = true,
-                    onClick = { PlayerActivity.start(ctx, f.url, f.name, f.logo, scope = 2) },
-                    onFav = { vm.toggleFavorite(f.url, f.name, f.logo, f.groupTitle) },
-                )
+            items(favs.size, key = { favs[it].url }) { idx ->
+                val f = favs[idx]
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        ChannelRow(
+                            num = null, name = f.name, group = f.groupTitle, logo = f.logo, isFav = true,
+                            onClick = { PlayerActivity.start(ctx, f.url, f.name, f.logo, scope = 2) },
+                            onFav = { vm.toggleFavorite(f.url, f.name, f.logo, f.groupTitle) },
+                        )
+                    }
+                    if (q.isEmpty()) Column {
+                        IconButton(enabled = idx > 0, onClick = { vm.moveFavorite(f.url, -1) }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.KeyboardArrowUp, "فوق", tint = if (idx > 0) cs.primary else cs.outline)
+                        }
+                        IconButton(enabled = idx < favs.size - 1, onClick = { vm.moveFavorite(f.url, 1) }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, "تحت", tint = if (idx < favs.size - 1) cs.primary else cs.outline)
+                        }
+                    }
+                }
             }
         }
     }
@@ -293,11 +308,18 @@ fun SettingsScreen(vm: MainVM, s: Settings) {
         item { Text("الإعدادات", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = cs.onBackground) }
 
         item {
-            Section("المظهر") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("تلقائي", s.mode == 0) { vm.setMode(0) }
-                    Chip("نهاري", s.mode == 1) { vm.setMode(1) }
-                    Chip("ليلي", s.mode == 2) { vm.setMode(2) }
+            Section("الألوان") {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Palettes.forEachIndexed { i, p ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { vm.setTheme(i) }) {
+                            Box(
+                                Modifier.size(42.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(p.primary, p.secondary)))
+                                    .border(if (i == s.theme) 3.dp else 0.dp, cs.onBackground, androidx.compose.foundation.shape.CircleShape),
+                            )
+                            Text(p.name, fontSize = 11.sp, color = if (i == s.theme) cs.onBackground else cs.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }

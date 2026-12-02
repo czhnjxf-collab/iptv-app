@@ -25,6 +25,7 @@ data class Settings(
     val mirror: Boolean = false,   // horizontal mirror (projector lens)
     val flip: Boolean = false,     // vertical flip (ceiling mount)
     val lockRotation: Boolean = true, // player stays in one landscape orientation
+    val sortAlpha: Boolean = false,   // channel lists sorted A-Z instead of playlist order
 )
 
 class Prefs(private val ctx: Context) {
@@ -41,6 +42,7 @@ class Prefs(private val ctx: Context) {
         val MIRROR = booleanPreferencesKey("mirror")
         val FLIP = booleanPreferencesKey("flip")
         val LOCKROT = booleanPreferencesKey("lock_rotation")
+        val SORTA = booleanPreferencesKey("sort_alpha")
     }
 
     val flow: Flow<Settings> = ctx.store.data.map { p ->
@@ -57,6 +59,7 @@ class Prefs(private val ctx: Context) {
             mirror = p[K.MIRROR] ?: false,
             flip = p[K.FLIP] ?: false,
             lockRotation = p[K.LOCKROT] ?: true,
+            sortAlpha = p[K.SORTA] ?: false,
         )
     }
 
@@ -64,6 +67,7 @@ class Prefs(private val ctx: Context) {
     suspend fun setMode(v: Int) { ctx.store.edit { it[K.MODE] = v } }
     suspend fun setMaxHeight(v: Int) { ctx.store.edit { it[K.MAXH] = v } }
     suspend fun setAutoUpdate(v: Boolean) { ctx.store.edit { it[K.AUTO] = v } }
+    suspend fun setSortAlpha(v: Boolean) { ctx.store.edit { it[K.SORTA] = v } }
     suspend fun setMirror(v: Boolean) { ctx.store.edit { it[K.MIRROR] = v } }
     suspend fun setFlip(v: Boolean) { ctx.store.edit { it[K.FLIP] = v } }
     suspend fun setLockRotation(v: Boolean) { ctx.store.edit { it[K.LOCKROT] = v } }

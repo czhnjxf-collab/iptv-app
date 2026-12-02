@@ -218,7 +218,7 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 96.dp)) {
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Grad), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(cs.primary, cs.secondary))), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
                 }
                 Spacer(Modifier.width(10.dp))
@@ -237,7 +237,7 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
             if (hName != null) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(22.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF1B2C6B), Color(0xFF4A2A8F))))
+                        .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.55f), cs.secondary.copy(alpha = 0.55f))))
                         .clickable {
                             if (resumeUrl.isNotBlank()) PlayerActivity.start(ctx, resumeUrl, s.lastName, hLogo)
                             else first?.let { playChannel(ctx, it, 0, "") }
@@ -305,6 +305,7 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
     val group by vm.group.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val cats by vm.categories.collectAsStateWithLifecycle()
+    val sortAlpha = vm.settings.collectAsStateWithLifecycle().value?.sortAlpha == true
     val favs by vm.favoriteUrls.collectAsStateWithLifecycle()
     val items = vm.channels.collectAsLazyPagingItems()
     var showCats by rememberSaveable { mutableStateOf(false) }
@@ -319,6 +320,7 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
             leading = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant) },
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Chip("ترتيب أ-ي", sortAlpha) { vm.setSortAlpha(!sortAlpha) } }
             item { Chip("التصنيفات", showCats) { showCats = !showCats } }
             item { Chip("الكل", group.isEmpty() && !showCats) { vm.setGroup(""); showCats = false } }
             items(cats.take(60), key = { it.title }) { c ->

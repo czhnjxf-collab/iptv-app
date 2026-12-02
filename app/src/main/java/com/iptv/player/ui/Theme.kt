@@ -41,6 +41,11 @@ class Palette(
 // Flat "control room" palettes: warm-neutral ink grounds, one signal accent each. No wallpaper art.
 val Palettes = listOf(
     Palette("نيلي", Color(0xFF4F7CFF), Color(0xFF9B5CFF), Color(0xFF070B16), Color(0xFF0E1424), Color(0xFFF2F4FB)),
+    Palette("عنبر", Color(0xFFFFB020), Color(0xFFFF7A3D), Color(0xFF0E0D0B), Color(0xFF191714), Color(0xFFF7F3EA)),
+    Palette("زمردي", Color(0xFF10C98F), Color(0xFF22D3EE), Color(0xFF060F0D), Color(0xFF0C1A17), Color(0xFFEFF8F5)),
+    Palette("وردي", Color(0xFFFF4D8D), Color(0xFFB04DFF), Color(0xFF110811), Color(0xFF1B0F1C), Color(0xFFFBF0F5)),
+    Palette("أحمر", Color(0xFFFF3B5C), Color(0xFFFF8A4D), Color(0xFF110708), Color(0xFF1C0E10), Color(0xFFFBF0F1)),
+    Palette("سماوي", Color(0xFF22D3EE), Color(0xFF4F7CFF), Color(0xFF05101A), Color(0xFF0B1B29), Color(0xFFEFF7FB)),
 )
 
 class Extras(val dark: Boolean, val palette: Palette)

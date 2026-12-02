@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     2 -> true
                     else -> isSystemInDarkTheme()
                 }
-                IptvTheme(0, true) { AppRoot(vm, s) }
+                IptvTheme(s.theme, true) { AppRoot(vm, s) }
             }
         }
     }
