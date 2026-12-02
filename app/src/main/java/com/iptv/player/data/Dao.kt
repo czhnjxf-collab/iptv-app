@@ -41,7 +41,7 @@ interface AppDao {
              AND (:kind < 0 OR kind = :kind)
              AND (:grp = '' OR groupTitle = :grp)
              AND (:q = '' OR name LIKE '%' || :q || '%')
-           ORDER BY sortOrder ASC, name COLLATE NOCASE ASC, id ASC"""
+           ORDER BY sortOrder ASC, id ASC"""
     )
     fun channels(pid: Long, kind: Int, grp: String, q: String): PagingSource<Int, Channel>
 
@@ -84,6 +84,20 @@ interface AppDao {
            ORDER BY MIN(sortOrder) ASC, baseName COLLATE NOCASE ASC"""
     )
     fun channelGroupsList(pid: Long, kind: Int, grp: String, q: String): Flow<List<ChannelGroupItem>>
+
+    /** Categories (group-title) with counts. One-shot: callers refresh it when an import finishes. */
+    @Query(
+        """SELECT groupTitle AS title, COUNT(*) AS cnt, MAX(logo) AS sampleLogo
+           FROM channels WHERE playlistId = :pid AND (:kind < 0 OR kind = :kind)
+           GROUP BY groupTitle ORDER BY cnt DESC, groupTitle ASC"""
+    )
+    suspend fun categories(pid: Long, kind: Int): List<CategoryItem>
+
+    @Query("SELECT kind, COUNT(*) AS cnt FROM channels WHERE playlistId = :pid GROUP BY kind")
+    suspend fun kindCounts(pid: Long): List<KindCount>
+
+    @Query("SELECT * FROM channels WHERE playlistId = :pid AND kind = :kind ORDER BY sortOrder ASC, id ASC LIMIT :n")
+    suspend fun firstChannels(pid: Long, kind: Int, n: Int): List<Channel>
 
     @Query("DELETE FROM channels WHERE playlistId = :pid AND baseName = :baseName COLLATE NOCASE")
     suspend fun deleteChannelGroup(pid: Long, baseName: String)
@@ -157,7 +171,7 @@ interface AppDao {
     suspend fun removeFavorite(url: String)
 }
 
-@Database(entities = [Playlist::class, Channel::class, Favorite::class], version = 4, exportSchema = false)
+@Database(entities = [Playlist::class, Channel::class, Favorite::class], version = 5, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 }

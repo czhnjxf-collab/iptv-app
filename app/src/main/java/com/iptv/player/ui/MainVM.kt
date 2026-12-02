@@ -13,6 +13,8 @@ import androidx.paging.cachedIn
 import com.iptv.player.IptvApp
 import com.iptv.player.data.Channel
 import com.iptv.player.data.ChannelGroupItem
+import com.iptv.player.data.CategoryItem
+import kotlinx.coroutines.flow.flow
 import com.iptv.player.data.Favorite
 import com.iptv.player.data.ImportException
 import com.iptv.player.data.Playlist
@@ -40,13 +42,20 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+class HomeData(
+    val counts: Map<Int, Int> = emptyMap(),
+    val live: List<Channel> = emptyList(),
+    val movies: List<Channel> = emptyList(),
+    val series: List<Channel> = emptyList(),
+)
+
 sealed interface ImportState {
     data object Idle : ImportState
     data class Running(val name: String, val count: Int, val bytes: Long = 0L) : ImportState
     data class Failed(val msg: String) : ImportState
 }
 
-private data class Filter(val pid: Long, val kind: Int, val group: String, val q: String)
+private data class Filter(val pid: Long, val kind: Int, val group: String, val q: String, val busy: Boolean = false)
 private data class ServerFilter(val pid: Long, val kind: Int, val group: String, val channelName: String?)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -80,23 +89,20 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     private val pidFlow = activePlaylist.map { it?.id ?: -1L }.distinctUntilChanged()
 
+    val importState = MutableStateFlow<ImportState>(ImportState.Idle)
+    private val importing = importState.map { it is ImportState.Running }.distinctUntilChanged()
+
+    // While an import runs nothing observes the channels table (no re-query per change); the
+    // old list stays on screen and everything refreshes once when the import ends.
     val channels: Flow<PagingData<Channel>> =
-        combine(pidFlow, kind, group, query.debounce { if (it.isEmpty()) 0L else 300L }) { pid, k, g, q ->
-            Filter(pid, k, g, q.trim())
+        combine(pidFlow, kind, group, query.debounce { if (it.isEmpty()) 0L else 300L }, importing) { pid, k, g, q, imp ->
+            Filter(pid, k, g, q.trim(), imp)
         }.flatMapLatest { f ->
+            if (f.busy) kotlinx.coroutines.flow.emptyFlow() else
             Pager(PagingConfig(pageSize = 30, prefetchDistance = 30, enablePlaceholders = false, maxSize = 180)) {
                 dao.channels(f.pid, f.kind, f.group, f.q)
             }.flow
         }.cachedIn(viewModelScope)
-
-    /** Distinct channels sorted by manual sortOrder then alphabetically by name (supports direct long-press drag). */
-    val channelGroupsList: StateFlow<List<ChannelGroupItem>> =
-        combine(pidFlow, kind, group, query.debounce { if (it.isEmpty()) 0L else 250L }) { pid, k, g, q ->
-            Filter(pid, k, g, q.trim())
-        }.flatMapLatest { f ->
-            if (f.pid <= 0L) flowOf(emptyList())
-            else dao.channelGroupsList(f.pid, f.kind, f.group, f.q)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** All servers belonging to the currently selected channel. */
     val selectedChannelServers: StateFlow<List<Channel>> =
@@ -107,6 +113,25 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             if (name.isNullOrBlank()) flowOf(emptyList())
             else dao.serversForChannel(sf.pid, sf.kind, sf.group, name)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Categories for the current kind. Computed once per (playlist, kind, import end). */
+    val categories: StateFlow<List<CategoryItem>> =
+        combine(pidFlow, kind, importing) { pid, k, imp -> Triple(pid, k, imp) }
+            .flatMapLatest { (pid, k, imp) ->
+                if (imp || pid <= 0L) kotlinx.coroutines.flow.emptyFlow()
+                else flow { emit(dao.categories(pid, k)) }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Counts per kind and the first channels, for Home. */
+    val homeData: StateFlow<HomeData> =
+        combine(pidFlow, importing) { pid, imp -> pid to imp }
+            .flatMapLatest { (pid, imp) ->
+                if (imp || pid <= 0L) kotlinx.coroutines.flow.emptyFlow()
+                else flow {
+                    val counts = dao.kindCounts(pid).associate { it.kind to it.cnt }
+                    emit(HomeData(counts, dao.firstChannels(pid, 0, 24), dao.firstChannels(pid, 1, 12), dao.firstChannels(pid, 2, 12)))
+                }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeData())
 
     val groups: StateFlow<List<String>> =
         combine(pidFlow, kind) { pid, k -> pid to k }
@@ -122,7 +147,6 @@ class MainVM(app: Application) : AndroidViewModel(app) {
             .flatMapLatest { dao.favorites(it.trim()) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val importState = MutableStateFlow<ImportState>(ImportState.Idle)
     private var importJob: Job? = null
     private var isSilentImport = false
 

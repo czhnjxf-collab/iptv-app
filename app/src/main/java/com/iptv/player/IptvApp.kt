@@ -28,7 +28,7 @@ class IptvApp : Application(), ImageLoaderFactory {
     val db: AppDb by lazy {
         Room.databaseBuilder(this, AppDb::class.java, "iptv.db")
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .fallbackToDestructiveMigration()
             .build()
     }
@@ -64,6 +64,15 @@ class IptvApp : Application(), ImageLoaderFactory {
                 db.execSQL("ALTER TABLE channels ADD COLUMN baseName TEXT NOT NULL DEFAULT ''")
                 db.execSQL("UPDATE channels SET baseName = name WHERE baseName = ''")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_playlistId_baseName ON channels(playlistId, baseName)")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS index_channels_playlistId_kind")
+                db.execSQL("DROP INDEX IF EXISTS index_channels_playlistId_groupTitle")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_playlistId_kind_sortOrder ON channels(playlistId, kind, sortOrder)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_channels_playlistId_groupTitle_sortOrder ON channels(playlistId, groupTitle, sortOrder)")
             }
         }
 

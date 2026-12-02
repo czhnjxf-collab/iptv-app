@@ -90,7 +90,7 @@ object M3uParser {
                 ?: tvgName?.takeIf { it.isNotBlank() }
                 ?: resolvedUrl.substringBefore('|').substringAfterLast('/').substringBefore('?').ifBlank { resolvedUrl }
 
-            batch.add(Parsed(n, finalUrl, logo?.takeIf { it.startsWith("http") }, g, guessKind(resolvedUrl, g)))
+            batch.add(Parsed(n, finalUrl, normLogo(logo), g, guessKind(resolvedUrl, g)))
             total++
             name = null; tvgName = null; logo = null; group = null; vlcUa = null; vlcRef = null
 
@@ -101,6 +101,16 @@ object M3uParser {
         }
         if (batch.isNotEmpty()) onBatch(batch)
         return total
+    }
+
+    /** Accepts http(s) and protocol-relative logo URLs; anything else (data:, relative paths) is dropped. */
+    fun normLogo(raw: String?): String? {
+        val v = raw?.trim()?.replace("&amp;", "&") ?: return null
+        return when {
+            v.startsWith("http://", true) || v.startsWith("https://", true) -> v
+            v.startsWith("//") -> "https:$v"
+            else -> null
+        }
     }
 
     private fun resolveUrl(line: String, baseUrl: String?): String? {

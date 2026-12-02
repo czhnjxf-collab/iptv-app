@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings as SettingsIcon
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -81,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     2 -> true
                     else -> isSystemInDarkTheme()
                 }
-                IptvTheme(0, dark) { AppRoot(vm, s) }
+                IptvTheme(0, true) { AppRoot(vm, s) }
             }
         }
     }
@@ -182,19 +185,17 @@ private fun AppRoot(vm: MainVM, s: Settings) {
 
         Box(Modifier.fillMaxSize()) {
             when (tab) {
-                0 -> HomeScreen(vm, s, onAdd = { showAdd = true })
-                1 -> FavoritesScreen(vm)
-                2 -> PlaylistsScreen(vm, onAdd = { showAdd = true }, onOpen = { vm.closeChannelServers(); tab = 0 })
-                else -> SettingsScreen(vm, s)
+                0 -> NewHomeScreen(vm, s, onAdd = { showAdd = true }, goKind = { tab = it + 1 })
+                1 -> BrowseScreen(vm, 0)
+                2 -> BrowseScreen(vm, 1)
+                3 -> BrowseScreen(vm, 2)
+                else -> MoreScreen(vm, s, onAdd = { showAdd = true }, onOpen = { tab = 0 })
             }
         }
 
         BottomPill(
             tab = tab,
-            onTab = {
-                if (it == 0 && tab == 0) vm.closeChannelServers()
-                tab = it
-            },
+            onTab = { tab = it },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -245,9 +246,10 @@ private fun BottomPill(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modi
     val cs = MaterialTheme.colorScheme
     val items = listOf(
         "الرئيسية" to Icons.Rounded.Home,
-        "المفضلة" to Icons.Rounded.Star,
-        "القوائم" to Icons.Rounded.VideoLibrary,
-        "الإعدادات" to Icons.Rounded.SettingsIcon,
+        "مباشر" to Icons.Rounded.LiveTv,
+        "أفلام" to Icons.Rounded.Movie,
+        "مسلسلات" to Icons.Rounded.VideoLibrary,
+        "المزيد" to Icons.Rounded.Menu,
     )
     Column(modifier.fillMaxWidth().background(cs.background)) {
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(cs.outline.copy(alpha = 0.4f)))
@@ -268,6 +270,23 @@ private fun BottomPill(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modi
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, onOpen: () -> Unit) {
+    var sub by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("المفضلة", "القوائم", "الإعدادات").forEachIndexed { i, t -> Chip(t, sub == i) { sub = i } }
+        }
+        Box(Modifier.weight(1f)) {
+            when (sub) {
+                0 -> FavoritesScreen(vm)
+                1 -> PlaylistsScreen(vm, onAdd = onAdd, onOpen = onOpen)
+                else -> SettingsScreen(vm, s)
             }
         }
     }

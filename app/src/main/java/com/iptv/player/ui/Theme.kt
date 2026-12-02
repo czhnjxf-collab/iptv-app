@@ -40,7 +40,7 @@ class Palette(
 
 // Flat "control room" palettes: warm-neutral ink grounds, one signal accent each. No wallpaper art.
 val Palettes = listOf(
-    Palette("عنبر", Color(0xFFFFB020), Color(0xFFFFD580), Color(0xFF0E0D0B), Color(0xFF191714), Color(0xFFF7F3EA)),
+    Palette("نيلي", Color(0xFF4F7CFF), Color(0xFF9B5CFF), Color(0xFF070B16), Color(0xFF0E1424), Color(0xFFF2F4FB)),
 )
 
 class Extras(val dark: Boolean, val palette: Palette)
@@ -55,10 +55,10 @@ fun IptvTheme(themeId: Int, dark: Boolean, rtl: Boolean = true, content: @Compos
         darkColorScheme(
             primary = p.primary, onPrimary = onPrimary,
             secondary = p.secondary, onSecondary = Color(0xFF101010),
-            background = p.darkBg, onBackground = Color(0xFFF1EEE8),
-            surface = p.darkSurface, onSurface = Color(0xFFF1EEE8),
-            surfaceVariant = p.darkSurface, onSurfaceVariant = Color(0xFF9A968D),
-            outline = Color(0xFF3A3731),
+            background = p.darkBg, onBackground = Color(0xFFEEF1FA),
+            surface = p.darkSurface, onSurface = Color(0xFFEEF1FA),
+            surfaceVariant = Color(0xFF151C31), onSurfaceVariant = Color(0xFF8E97B3),
+            outline = Color(0xFF263050),
         )
     } else {
         lightColorScheme(

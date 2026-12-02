@@ -25,8 +25,8 @@ data class Playlist(
         onDelete = ForeignKey.CASCADE,
     )],
     indices = [
-        Index("playlistId", "kind"),
-        Index("playlistId", "groupTitle"),
+        Index("playlistId", "kind", "sortOrder"),
+        Index("playlistId", "groupTitle", "sortOrder"),
         Index("playlistId", "baseName"),
     ],
 )
@@ -42,6 +42,9 @@ data class Channel(
     val baseName: String = "",
     val sortOrder: Int = 0,
 )
+
+data class CategoryItem(val title: String, val cnt: Int, val sampleLogo: String?)
+data class KindCount(val kind: Int, val cnt: Int)
 
 /** Grouped channel entry displayed on the Channel Names page. */
 data class ChannelGroupItem(
