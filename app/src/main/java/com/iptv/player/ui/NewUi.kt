@@ -163,13 +163,18 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChannelTile(c: Channel, onPlay: () -> Unit, onInfo: () -> Unit) {
+private fun ChannelTile(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Unit, onFav: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
         Modifier.width(86.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onPlay, onLongClick = onInfo).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Logo(c.logo, c.name, 64.dp)
+        Box {
+            Logo(c.logo, c.name, 64.dp)
+            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onFav), contentAlignment = Alignment.Center) {
+                Icon(if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder, "مفضلة", tint = if (isFav) Gold else Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Text(c.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = cs.onSurface, lineHeight = 14.sp)
     }
@@ -202,6 +207,7 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
     val active = vm.activePlaylist.collectAsStateWithLifecycle().value
     val home by vm.homeData.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
+    val favs by vm.favoriteUrls.collectAsStateWithLifecycle()
     var info by remember { mutableStateOf<Channel?>(null) }
 
     if (playlists == null) return
@@ -280,7 +286,7 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
                     items(home.live, key = { it.id }) { c ->
-                        ChannelTile(c, onPlay = { playChannel(ctx, c, 0, "") }, onInfo = { info = c })
+                        ChannelTile(c, c.url in favs, onPlay = { playChannel(ctx, c, 0, "") }, onInfo = { info = c }, onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) })
                     }
                 }
             }
