@@ -558,6 +558,18 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         }
     }
 
+    /** Puts channel [fromId] where [toId] is now, within the same playlist and kind. */
+    suspend fun moveChannel(pid: Long, kind: Int, fromId: Long, toId: Long) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val ids = dao.orderedIds(pid, kind).toMutableList()
+            val to = ids.indexOf(toId)
+            if (to >= 0 && ids.remove(fromId)) {
+                ids.add(to, fromId)
+                ids.forEachIndexed { i, id -> dao.setChannelOrder(id, i + 1) }
+            }
+        }
+    }
+
     suspend fun resetSortOrder(pid: Long) = withContext(Dispatchers.IO) {
         dao.resetSortOrder(pid)
     }

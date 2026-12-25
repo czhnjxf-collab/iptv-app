@@ -119,6 +119,7 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? 
     val q by vm.favQuery.collectAsStateWithLifecycle()
     var showHistory by remember { mutableStateOf(false) }
     var sortAz by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<String?>(null) }
 
     val displayedFavs = remember(favs, sortAz) {
         if (sortAz) {
@@ -254,6 +255,12 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? 
             leading = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant) },
         )
         Spacer(Modifier.height(6.dp))
+        if (moving != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("اضغط على المكان الجديد", color = cs.primary, modifier = Modifier.weight(1f))
+                TextButton(onClick = { moving = null }) { Text("إلغاء") }
+            }
+        }
 
         LazyColumn(contentPadding = PaddingValues(top = 2.dp, bottom = 110.dp)) {
             items(displayedFavs.size, key = { displayedFavs[it].url }) { idx ->
@@ -267,7 +274,12 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? 
                         ChannelRow(
                             num = null, name = cleanName, group = f.groupTitle, logo = f.logo, isFav = true,
                             showFav = showStars,
-                            onClick = { PlayerActivity.start(ctx, f.url, cleanName, f.logo, scope = 2) },
+                            onClick = {
+                                val m = moving
+                                if (m == null) PlayerActivity.start(ctx, f.url, cleanName, f.logo, scope = 2)
+                                else { vm.moveFavoriteTo(m, f.url); moving = null }
+                            },
+                            onLong = { sortAz = false; moving = f.url },
                             onFav = { vm.toggleFavorite(f.url, cleanName, f.logo, f.groupTitle) },
                         )
                     }

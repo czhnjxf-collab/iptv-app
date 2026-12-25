@@ -335,6 +335,7 @@ private fun SmallTag(text: String, bg: Color, fg: Color) {
 
 /** A channel as a tuner entry: number, logo, name. Flat row with a hairline, no card. */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun ChannelRow(
     num: Int?,
     name: String,
@@ -345,6 +346,7 @@ fun ChannelRow(
     showFav: Boolean = true,
     onClick: () -> Unit,
     onFav: () -> Unit,
+    onLong: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val displayName = remember(name) { ChannelNameNormalizer.cleanDisplayName(name).ifBlank { name } }
@@ -360,7 +362,7 @@ fun ChannelRow(
                 if (nowPlaying) cs.primary.copy(alpha = 0.7f) else cs.outline.copy(alpha = 0.38f),
                 cardShape,
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

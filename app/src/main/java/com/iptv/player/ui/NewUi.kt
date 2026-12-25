@@ -87,7 +87,7 @@ fun playChannel(ctx: Context, c: Channel, kind: Int, group: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChannelInfoSheet(c: Channel, onDismiss: () -> Unit) {
+fun ChannelInfoSheet(c: Channel, onMove: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
@@ -98,6 +98,10 @@ fun ChannelInfoSheet(c: Channel, onDismiss: () -> Unit) {
                 Logo(c.logo, c.name, 56.dp)
                 Spacer(Modifier.width(12.dp))
                 Text("معلومات القناة", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+            }
+            if (onMove != null) {
+                Spacer(Modifier.height(10.dp))
+                Chip("نقل القناة لمكان تاني", true) { onMove() }
             }
             Spacer(Modifier.height(14.dp))
             val fields = listOf(
@@ -217,6 +221,7 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
     val history by vm.history.collectAsStateWithLifecycle()
     val favs by vm.favoriteUrls.collectAsStateWithLifecycle()
     var info by remember { mutableStateOf<Channel?>(null) }
+    var moving by remember { mutableStateOf<Channel?>(null) }
 
     if (playlists == null) return
     if (playlists.isEmpty() || active == null) {
@@ -278,17 +283,20 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
             }
         }
         if (home.live.isNotEmpty()) {
-            item { SectionTitle("القنوات") }
+            item { SectionTitle(if (moving == null) "القنوات" else "اضغط على المكان الجديد") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
                     items(home.live, key = { it.id }) { c ->
-                        ChannelTile(c, c.url in favs, onPlay = { playChannel(ctx, c, 0, "") }, onInfo = { info = c }, onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) })
+                        ChannelTile(c, c.url in favs, onPlay = {
+                            val m = moving
+                            if (m == null) playChannel(ctx, c, 0, "") else { vm.moveChannel(m, c); moving = null }
+                        }, onInfo = { info = c }, onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) })
                     }
                 }
             }
         }
     }
-    info?.let { ChannelInfoSheet(it) { info = null } }
+    info?.let { ch -> ChannelInfoSheet(ch, onMove = { moving = ch; info = null }) { info = null } }
 }
 
 // ------------------------------------------------------------------ Live / Movies / Series
@@ -306,6 +314,7 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
     val items = vm.channels.collectAsLazyPagingItems()
     var showCats by rememberSaveable { mutableStateOf(false) }
     var info by remember { mutableStateOf<Channel?>(null) }
+    var moving by remember(kindArg) { mutableStateOf<Channel?>(null) }
     val title = when (kindArg) { 0 -> "مباشر"; 1 -> "أفلام"; else -> "مسلسلات" }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -324,6 +333,12 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
             }
         }
         Spacer(Modifier.height(6.dp))
+        moving?.let { m ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("اضغط على المكان الجديد لـ ${m.name}", color = cs.primary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Chip("إلغاء", false) { moving = null }
+            }
+        }
         if (showCats) {
             CategoryGrid(cats) { vm.setGroup(it); showCats = false }
         } else if (kindArg == 0) {
@@ -332,7 +347,10 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
                     val c = items[i]
                     if (c != null) ChannelItem(
                         c, c.url in favs,
-                        onPlay = { playChannel(ctx, c, kindArg, group) },
+                        onPlay = {
+                            val m = moving
+                            if (m == null) playChannel(ctx, c, kindArg, group) else { vm.moveChannel(m, c); moving = null }
+                        },
                         onInfo = { info = c },
                         onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
                     )
@@ -347,14 +365,17 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
                     val c = items[i]
                     if (c != null) PosterTile(c.name, c.logo, c.url in favs,
-                        onClick = { playChannel(ctx, c, kindArg, group) },
+                        onClick = {
+                            val m = moving
+                            if (m == null) playChannel(ctx, c, kindArg, group) else { vm.moveChannel(m, c); moving = null }
+                        },
                         onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
                         onLong = { info = c })
                 }
             }
         }
     }
-    info?.let { ChannelInfoSheet(it) { info = null } }
+    info?.let { ch -> ChannelInfoSheet(ch, onMove = { vm.setSortAlpha(false); moving = ch; info = null }) { info = null } }
 }
 
 @Composable

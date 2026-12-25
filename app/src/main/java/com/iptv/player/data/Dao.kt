@@ -92,7 +92,7 @@ interface AppDao {
              AND (:kind < 0 OR kind = :kind)
              AND (:grp = '' OR groupTitle = :grp)
              AND (:q = '' OR name LIKE '%' || :q || '%')
-           ORDER BY name COLLATE NOCASE ASC, id ASC"""
+           ORDER BY CASE WHEN baseName = '' THEN name ELSE baseName END COLLATE NOCASE ASC, name COLLATE NOCASE ASC, id ASC"""
     )
     fun channelsAz(pid: Long, kind: Int, grp: String, q: String): PagingSource<Int, Channel>
 
@@ -127,6 +127,12 @@ interface AppDao {
 
     @Query("UPDATE channels SET sortOrder = :order WHERE playlistId = :pid AND baseName = :baseName COLLATE NOCASE")
     suspend fun updateGroupSortOrder(pid: Long, baseName: String, order: Int)
+
+    @Query("SELECT id FROM channels WHERE playlistId = :pid AND kind = :kind ORDER BY sortOrder ASC, id ASC")
+    suspend fun orderedIds(pid: Long, kind: Int): List<Long>
+
+    @Query("UPDATE channels SET sortOrder = :order WHERE id = :id")
+    suspend fun setChannelOrder(id: Long, order: Int)
 
     @Query("UPDATE channels SET sortOrder = 0 WHERE playlistId = :pid")
     suspend fun resetSortOrder(pid: Long)

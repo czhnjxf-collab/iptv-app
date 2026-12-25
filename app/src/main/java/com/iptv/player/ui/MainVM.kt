@@ -282,7 +282,21 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         else -> "تعذر التحميل: ${e.javaClass.simpleName} ${e.message?.take(80) ?: ""}"
     }
 
+    fun moveChannel(from: Channel, to: Channel) = viewModelScope.launch {
+        repo.moveChannel(from.playlistId, from.kind, from.id, to.id)
+    }
+
     // ---- favorites ----
+    fun moveFavoriteTo(fromUrl: String, toUrl: String) = viewModelScope.launch {
+        val list = withContext(Dispatchers.IO) { dao.allFavorites() }.map { it.url }.toMutableList()
+        val to = list.indexOf(toUrl)
+        if (to >= 0 && list.remove(fromUrl)) {
+            list.add(to, fromUrl)
+            val base = System.currentTimeMillis()
+            withContext(Dispatchers.IO) { list.forEachIndexed { i, u -> dao.setFavoriteTime(u, base + (list.size - i)) } }
+        }
+    }
+
     fun toggleFavorite(url: String, name: String, logo: String?, group: String) {
         viewModelScope.launch {
             repo.toggleFavorite(url, name, logo, group, url in favoriteUrls.value)
