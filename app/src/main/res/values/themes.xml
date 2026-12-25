@@ -1,5 +1,5 @@
 <resources>
-    <color name="splash_bg">#010346</color>
+    <color name="splash_bg">#08080F</color>
 
     <style name="Theme.Iptv.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_bg</item>

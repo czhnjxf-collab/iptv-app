@@ -15,7 +15,9 @@ data class Parsed(
 
 /** Streaming M3U parser: never holds the whole file in memory, emits batches. */
 object M3uParser {
-    private val ATTR = Regex("""([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+    private val ATTR = Regex("""([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,]+))""")
+    private val PLS_FILE = Regex("""^File(\d+)\s*=\s*(.+)$""", RegexOption.IGNORE_CASE)
+    private val PLS_TITLE = Regex("""^Title(\d+)\s*=\s*(.+)$""", RegexOption.IGNORE_CASE)
     private const val UNCATEGORIZED = "غير مصنف"
 
     suspend fun parse(
@@ -34,11 +36,23 @@ object M3uParser {
         var group: String? = null
         var extGrp: String? = null
         val pendingHeaders = LinkedHashMap<String, String>()
+        val plsFiles = LinkedHashMap<String, String>()
+        val plsTitles = HashMap<String, String>()
 
         while (true) {
             val raw = reader.readLine() ?: break
             val line = raw.trim().removePrefix("\uFEFF")
             if (line.isEmpty()) continue
+
+            if (line.equals("[playlist]", ignoreCase = true)) continue
+            PLS_FILE.matchEntire(line)?.let { m ->
+                plsFiles[m.groupValues[1]] = m.groupValues[2].trim()
+                continue
+            }
+            PLS_TITLE.matchEntire(line)?.let { m ->
+                plsTitles[m.groupValues[1]] = m.groupValues[2].trim()
+                continue
+            }
 
             if (line.startsWith("#")) {
                 if (line.startsWith("#EXTINF", ignoreCase = true)) {
@@ -49,7 +63,7 @@ object M3uParser {
                     var tid: String? = null
                     for (m in ATTR.findAll(line)) {
                         lastAttrEnd = m.range.last
-                        val value = m.groupValues[2].ifEmpty { m.groupValues[3] }
+                        val value = m.groupValues[2].ifEmpty { m.groupValues[3] }.ifEmpty { m.groupValues[4] }
                         when (m.groupValues[1].lowercase()) {
                             "group-title" -> gTitle = value
                             "tvg-logo" -> lg = value
@@ -114,6 +128,18 @@ object M3uParser {
                 batch = ArrayList(batchSize)
             }
         }
+        if (plsFiles.isNotEmpty()) {
+            for ((idx, rawUrl) in plsFiles) {
+                val resolved = resolveUrl(rawUrl, baseUrl) ?: continue
+                val n = pickDisplayName(plsTitles[idx], null, null, resolved)
+                batch.add(Parsed(n, resolved, null, "قائمة مستوردة", guessKind(resolved, "")))
+                total++
+                if (batch.size >= batchSize) {
+                    onBatch(batch)
+                    batch = ArrayList(batchSize)
+                }
+            }
+        }
         if (batch.isNotEmpty()) onBatch(batch)
         return total
     }
@@ -137,7 +163,7 @@ object M3uParser {
 
         val fromId = tvgId?.trim()
             ?.takeIf { it.isNotBlank() && !ChannelNameNormalizer.isMostlyNumeric(it) }
-            ?.replace(Regex("\\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
             ?.replace('_', ' ')
             ?.trim()
         if (!fromId.isNullOrBlank()) return fromId

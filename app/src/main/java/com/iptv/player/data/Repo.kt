@@ -9,7 +9,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URL
 
 class ImportException(message: String) : Exception(message)
@@ -33,8 +32,62 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         )
         val LIVE_EXTS = setOf("ts", "m2ts", "mts", "flv", "mp3", "aac", "ogg", "opus", "flac", "wav", "wma", "m4a")
 
-        fun cleanUrl(raw: String): String =
-            raw.replace(INVISIBLE_CHARS, "").trim().replace(" ", "%20")
+        private val INLINE_HEADER_SPLIT = Regex(
+            """\s+(?=(?:referer|referrer|user-agent|user_agent|ua|origin|cookie|authorization|accept|host)\s*=)""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun normalizeHeaderKey(rawKey: String): String = when (rawKey.trim().lowercase()) {
+            "user-agent", "user_agent", "ua" -> "User-Agent"
+            "referer", "referrer" -> "Referer"
+            "origin" -> "Origin"
+            "cookie" -> "Cookie"
+            "authorization" -> "Authorization"
+            "accept" -> "Accept"
+            "host" -> "Host"
+            else -> rawKey.trim()
+        }
+
+        /**
+         * Splits a raw URL that may contain headers after `|` or whitespace
+         * (e.g. "Https://host/playlist.m3u8 referer=https://rotana.net/").
+         */
+        fun splitUrlAndHeaders(raw: String): Pair<String, Map<String, String>> {
+            val cleaned = raw.replace(INVISIBLE_CHARS, "").trim()
+            val baseAndPipe = if (cleaned.contains('|')) {
+                val idx = cleaned.indexOf('|')
+                cleaned.substring(0, idx).trim() to cleaned.substring(idx + 1).trim()
+            } else {
+                val parts = INLINE_HEADER_SPLIT.split(cleaned)
+                if (parts.size > 1) {
+                    parts[0].trim() to parts.drop(1).joinToString("&")
+                } else {
+                    cleaned to ""
+                }
+            }
+            var baseUrl = baseAndPipe.first.replace(" ", "%20")
+            val schemeIdx = baseUrl.indexOf("://")
+            if (schemeIdx > 0) {
+                baseUrl = baseUrl.substring(0, schemeIdx).lowercase() + baseUrl.substring(schemeIdx)
+            }
+            val headers = LinkedHashMap<String, String>()
+            if (baseAndPipe.second.isNotBlank()) {
+                for (part in baseAndPipe.second.split('&')) {
+                    val eq = part.indexOf('=')
+                    if (eq <= 0) continue
+                    val k = normalizeHeaderKey(Uri.decode(part.substring(0, eq).trim()))
+                    val v = Uri.decode(part.substring(eq + 1).trim().trim('"', '\''))
+                    if (k.isNotBlank() && v.isNotBlank()) headers[k] = v
+                }
+            }
+            return baseUrl to headers
+        }
+
+        fun cleanUrl(raw: String): String {
+            val (baseUrl, headers) = splitUrlAndHeaders(raw)
+            if (headers.isEmpty()) return baseUrl
+            return "$baseUrl|" + headers.entries.joinToString("&") { "${it.key}=${it.value}" }
+        }
 
         fun isVideoExtension(url: String): Boolean {
             val ext = url.substringBefore('|').substringBefore('?').substringAfterLast('.', "").lowercase()
@@ -56,14 +109,50 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         }
     }
 
+    private fun isPlaylistFile(source: String, mime: String = ""): Boolean {
+        val m = mime.lowercase()
+        if (m.contains("mpegurl") || m.contains("m3u") || m.contains("scpls") || m.contains("x-pls")) return true
+        val ext = source.substringBefore('|').substringBefore('?').substringAfterLast('.', "").lowercase()
+        return ext in setOf("m3u", "m3u8", "m3u_plus", "pls")
+    }
+
     private fun isDirectVideo(source: String, isFile: Boolean): Boolean {
         if (isDirectStreamProtocol(source)) return true
         if (isFile) {
             val mime = runCatching { ctx.contentResolver.getType(Uri.parse(source)) }.getOrNull() ?: ""
+            if (isPlaylistFile(source, mime)) return false
             if (mime.startsWith("video/", ignoreCase = true) || mime.startsWith("audio/", ignoreCase = true)) return true
             return isVideoExtension(source) || isLiveExtension(source)
         }
+        if (isPlaylistFile(source)) return false
         return isVideoExtension(source) || isLiveExtension(source)
+    }
+
+    private fun detectCharset(file: File): java.nio.charset.Charset {
+        val bom = ByteArray(4)
+        val n = runCatching { file.inputStream().use { it.read(bom) } }.getOrDefault(0)
+        if (n >= 2) {
+            if ((bom[0] == 0xFF.toByte() && bom[1] == 0xFE.toByte())) return Charsets.UTF_16LE
+            if ((bom[0] == 0xFE.toByte() && bom[1] == 0xFF.toByte())) return Charsets.UTF_16BE
+        }
+        if (n >= 3 && bom[0] == 0xEF.toByte() && bom[1] == 0xBB.toByte() && bom[2] == 0xBF.toByte()) {
+            return Charsets.UTF_8
+        }
+        // Check if sample bytes decode strictly as UTF-8; otherwise fall back to Windows-1256 (common Arabic export encoding).
+        val sampleSize = minOf(file.length(), 65536L).toInt()
+        if (sampleSize <= 0) return Charsets.UTF_8
+        val sample = ByteArray(sampleSize)
+        val read = runCatching { file.inputStream().use { it.read(sample) } }.getOrDefault(0)
+        if (read <= 0) return Charsets.UTF_8
+        return try {
+            val dec = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            dec.decode(java.nio.ByteBuffer.wrap(sample, 0, read))
+            Charsets.UTF_8
+        } catch (_: Exception) {
+            runCatching { java.nio.charset.Charset.forName("windows-1256") }.getOrDefault(Charsets.UTF_8)
+        }
     }
 
     /**
@@ -79,6 +168,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         isFile: Boolean,
         onProgress: (Int) -> Unit,
         onDownload: (Long) -> Unit = {},
+        appendToPlaylistId: Long? = null,
     ): Long = withContext(Dispatchers.IO) {
         val cleanSource = if (isFile) source else cleanUrl(source)
 
@@ -93,6 +183,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                 groupTitle = if (isLive) "بث مباشر" else "فيديو",
                 kind = if (isLive) 0 else 1,
                 onProgress = onProgress,
+                appendToPlaylistId = appendToPlaylistId,
             )
         }
 
@@ -108,6 +199,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                         groupTitle = "بث مباشر",
                         kind = 0,
                         onProgress = onProgress,
+                        appendToPlaylistId = appendToPlaylistId,
                     )
                 }
                 FetchOutcome.DIRECT_VIDEO -> {
@@ -119,17 +211,21 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                         groupTitle = "فيديو",
                         kind = 1,
                         onProgress = onProgress,
+                        appendToPlaylistId = appendToPlaylistId,
                     )
                 }
                 FetchOutcome.PLAYLIST_FILE -> Unit
             }
 
-            val head = tmp.bufferedReader(Charsets.UTF_8, 128 * 1024).use { r ->
+            val fileCharset = detectCharset(tmp)
+            val head = tmp.bufferedReader(fileCharset, 128 * 1024).use { r ->
                 val buf = CharArray(65536)
                 val n = r.read(buf)
                 if (n > 0) String(buf, 0, n) else ""
             }
-            val isStream = !isFile && (
+            val hasExtInf = head.contains("#EXTINF", ignoreCase = true)
+            val hasPls = head.contains("[playlist]", ignoreCase = true)
+            val isStream = !isFile && !hasExtInf && !hasPls && (
                 head.contains("#EXT-X-STREAM-INF", ignoreCase = true) ||
                     head.contains("#EXT-X-TARGETDURATION", ignoreCase = true) ||
                     head.contains("#EXT-X-MEDIA-SEQUENCE", ignoreCase = true) ||
@@ -140,6 +236,18 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                     head.contains("<MPD", ignoreCase = true) ||
                     head.contains("<SmoothStreamingMedia", ignoreCase = true)
                 )
+            if (isStream && existing == null && appendToPlaylistId != null && appendToPlaylistId > 0L) {
+                return@withContext saveSingleItem(
+                    existing = null,
+                    name = name,
+                    cleanSource = cleanSource,
+                    isFile = isFile,
+                    groupTitle = "بث مباشر",
+                    kind = 0,
+                    onProgress = onProgress,
+                    appendToPlaylistId = appendToPlaylistId,
+                )
+            }
             var pid = existing?.id ?: 0L
             val itemName = existing?.name ?: name
             db.withTransaction {
@@ -162,7 +270,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                     )
                     onProgress(1)
                     1
-                } else tmp.bufferedReader(Charsets.UTF_8, 128 * 1024).use { r ->
+                } else tmp.bufferedReader(fileCharset, 128 * 1024).use { r ->
                     M3uParser.parse(r, baseUrl = if (isFile) null else cleanSource) { batch ->
                         val base = done
                         dao.insertChannels(batch.mapIndexed { i, it ->
@@ -209,7 +317,35 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         groupTitle: String,
         kind: Int,
         onProgress: (Int) -> Unit,
+        appendToPlaylistId: Long? = null,
     ): Long {
+        // When adding a single channel URL while a playlist already exists, append it into the same playlist!
+        if (existing == null && appendToPlaylistId != null && appendToPlaylistId > 0L) {
+            val target = dao.playlistsOnce().firstOrNull { it.id == appendToPlaylistId }
+            if (target != null) {
+                val display = name.trim().ifBlank { ChannelNameNormalizer.suggestNameFromUrl(cleanSource) ?: "قناة" }
+                db.withTransaction {
+                    val curCount = dao.countChannels(target.id)
+                    dao.insertChannels(
+                        listOf(
+                            Channel(
+                                playlistId = target.id,
+                                name = display,
+                                url = cleanSource,
+                                logo = null,
+                                groupTitle = groupTitle,
+                                kind = kind,
+                                num = curCount + 1,
+                                baseName = ChannelNameNormalizer.baseName(display),
+                            )
+                        )
+                    )
+                    dao.updatePlaylistCount(target.id, curCount + 1)
+                }
+                onProgress(1)
+                return target.id
+            }
+        }
         var pid = existing?.id ?: 0L
         val itemName = existing?.name ?: name
         db.withTransaction {
@@ -318,28 +454,33 @@ class Repo(private val ctx: Context, private val db: AppDb) {
             return FetchOutcome.PLAYLIST_FILE
         }
         // Some servers block unknown player names or return 400/403/429/503, so retry with other common user agents.
-        val agents = listOf(
-            ua,
-            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-            "Lavf/60.3.100",
-            "okhttp/4.12.0",
-        )
+        val (baseSource, customHeaders) = splitUrlAndHeaders(source)
+        val customUa = customHeaders["User-Agent"]
+        val agents = buildList {
+            if (!customUa.isNullOrBlank()) add(customUa)
+            add(ua)
+            add("Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+            add("Lavf/60.3.100")
+            add("okhttp/4.12.0")
+        }.distinct()
         var lastCode = 0
         for (agent in agents) {
-            var url = source
+            var url = baseSource
             var redirects = 0
             var retryNext = false
             while (true) {
-                val req = okhttp3.Request.Builder()
+                val rb = okhttp3.Request.Builder()
                     .url(url)
                     .header("User-Agent", agent)
                     .header("Accept", "*/*")
                     .header("Accept-Language", "en-US,en;q=0.9,ar;q=0.8")
-                    .build()
+                for ((k, v) in customHeaders) {
+                    if (!k.equals("User-Agent", ignoreCase = true)) rb.header(k, v)
+                }
+                val req = rb.build()
                 val resp = DohClient.client.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
                 var doRedirect = false
                 var doNextAgent = false
-                var finished = false
                 resp.use { r ->
                     val code = r.code
                     if (code in 300..399) {
@@ -352,15 +493,14 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                         lastCode = code
                         retryNext = true
                         doNextAgent = true
-                    } else if (code != 200) {
-                        throw ImportException(
-                            when (code) {
-                                404 -> "الرابط غير موجود (404)"
-                                451 -> "المحتوى محجوب في منطقتك (451)"
-                                else -> "فشل التحميل (رمز $code)"
-                            }
-                        )
                     } else {
+                    if (code != 200) throw ImportException(
+                        when (code) {
+                            404 -> "الرابط غير موجود (404)"
+                            451 -> "المحتوى محجوب في منطقتك (451)"
+                            else -> "فشل التحميل (رمز $code)"
+                        }
+                    )
                     val body = r.body ?: throw ImportException("الرد فارغ من السيرفر")
                     val ct = (r.header("Content-Type") ?: "").lowercase()
                     val isPlaylistType = ct.contains("mpegurl") || ct.contains("m3u") ||
@@ -388,12 +528,11 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                         }
                         copyCounting(i, out, probe, read, onDownload)
                     }
-                    finished = true
+                    return FetchOutcome.PLAYLIST_FILE
                     }
                 }
                 if (doRedirect) continue
                 if (doNextAgent) break
-                if (finished) return FetchOutcome.PLAYLIST_FILE
             }
             if (!retryNext) break
         }
@@ -431,15 +570,39 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         else dao.addFavorite(Favorite(url, name, logo, group, System.currentTimeMillis()))
     }
 
-    // ---- backup / restore ----
-    class Restored(val pending: List<Triple<String, String, Boolean>>, val orders: Map<String, List<String>>, val activeSource: String)
+    // ---- backup / restore / M3U export ----
+    class Restored(
+        val pending: List<Triple<String, String, Boolean>>,
+        val orders: Map<String, List<String>>,
+        val activeSource: String,
+        val restoredEmbedded: Int = 0,
+    )
+
+    /** Exports favorites as a standard M3U playlist compatible with VLC and other IPTV apps. */
+    suspend fun exportFavoritesM3u(): String = withContext(Dispatchers.IO) {
+        val sb = StringBuilder("#EXTM3U\n")
+        dao.allFavorites().forEach { f ->
+            val safeName = f.name.replace('\r', ' ').replace('\n', ' ').ifBlank {
+                ChannelNameNormalizer.suggestNameFromUrl(f.url) ?: "Channel"
+            }
+            val safeGroup = f.groupTitle.replace('"', '\'').replace('\r', ' ').replace('\n', ' ')
+            val logoAttr = f.logo?.takeIf { it.isNotBlank() }?.let { " tvg-logo=\"$it\"" } ?: ""
+            sb.append("#EXTINF:-1 tvg-name=\"").append(safeName.replace('"', '\'')).append('"')
+                .append(logoAttr)
+                .append(" group-title=\"").append(safeGroup).append("\",")
+                .append(safeName).append('\n')
+                .append(f.url).append('\n')
+        }
+        sb.toString()
+    }
 
     /**
-     * Full backup (version 2): settings, playlists (with their manual channel order), favorites,
-     * watch history, saved playback positions and the last-played item.
+     * Full backup (version 3): settings, playlists (with manual channel order and embedded channels
+     * for local files / playlists up to 5000 items so restore works even offline or without old URI grants),
+     * favorites, watch history, saved playback positions and the last-played item.
      */
     suspend fun exportJson(settings: Settings, history: List<HistItem>): String = withContext(Dispatchers.IO) {
-        val o = JSONObject().put("version", 2).put("app", "IPTV").put("createdAt", System.currentTimeMillis())
+        val o = JSONObject().put("version", 3).put("app", "IPTV").put("createdAt", System.currentTimeMillis())
         val all = dao.playlistsOnce()
         val activeSrc = all.firstOrNull { it.id == settings.activePlaylist }?.source ?: ""
         o.put("settings", JSONObject()
@@ -451,8 +614,32 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         val pls = JSONArray()
         all.forEach {
             val order = JSONArray(dao.orderedBaseNames(it.id))
-            pls.put(JSONObject().put("name", it.name).put("source", it.source).put("isFile", it.isFile)
-                .put("count", it.count).put("channelOrder", order))
+            val po = JSONObject()
+                .put("name", it.name)
+                .put("source", it.source)
+                .put("isFile", it.isFile)
+                .put("count", it.count)
+                .put("channelOrder", order)
+            if (it.count in 1..5000) {
+                val chs = JSONArray()
+                for (k in 0..2) {
+                    dao.firstChannels(it.id, k, 5000).forEach { c ->
+                        chs.put(
+                            JSONObject()
+                                .put("name", c.name)
+                                .put("url", c.url)
+                                .put("logo", c.logo ?: "")
+                                .put("group", c.groupTitle)
+                                .put("kind", c.kind)
+                                .put("num", c.num)
+                                .put("baseName", c.baseName)
+                                .put("sortOrder", c.sortOrder)
+                        )
+                    }
+                }
+                if (chs.length() > 0) po.put("channels", chs)
+            }
+            pls.put(po)
         }
         val favs = JSONArray()
         dao.allFavorites().forEach {
@@ -470,18 +657,20 @@ class Repo(private val ctx: Context, private val db: AppDb) {
     }
 
     /**
-     * Restores settings, favorites, history and positions immediately. Returns the playlists that
-     * still need importing plus the manual channel order for every playlist (keyed by source).
+     * Restores settings, favorites, history, positions and any embedded playlist channels immediately.
+     * Returns only playlists that still need remote/file re-importing plus manual channel orders.
      */
     suspend fun restoreJson(json: String, prefs: Prefs, history: HistoryStore): Restored = withContext(Dispatchers.IO) {
         val o = JSONObject(json)
         val favs = o.optJSONArray("favorites") ?: JSONArray()
         val list = ArrayList<Favorite>()
         for (i in 0 until favs.length()) {
-            val f = favs.getJSONObject(i)
+            val f = favs.optJSONObject(i) ?: continue
+            val fUrl = f.optString("url", "").trim()
+            if (fUrl.isEmpty()) continue
             list.add(
                 Favorite(
-                    url = f.getString("url"),
+                    url = fUrl,
                     name = f.optString("name", ""),
                     logo = f.optString("logo", "").ifBlank { null },
                     groupTitle = f.optString("group", ""),
@@ -489,31 +678,40 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                 )
             )
         }
-        dao.addFavorites(list)
+        if (list.isNotEmpty()) dao.addFavorites(list)
 
         o.optJSONObject("settings")?.let { st ->
-            if (st.has("theme")) prefs.setTheme(st.getInt("theme"))
-            if (st.has("mode")) prefs.setMode(st.getInt("mode"))
-            if (st.has("maxHeight")) prefs.setMaxHeight(st.getInt("maxHeight"))
-            if (st.has("autoUpdate")) prefs.setAutoUpdate(st.getBoolean("autoUpdate"))
-            if (st.has("pin")) prefs.setPin(st.getString("pin"))
-            if (st.has("mirror")) prefs.setMirror(st.getBoolean("mirror"))
-            if (st.has("flip")) prefs.setFlip(st.getBoolean("flip"))
-            if (st.has("sortAlpha")) prefs.setSortAlpha(st.getBoolean("sortAlpha"))
-            if (st.has("useDoh")) prefs.setUseDoh(st.getBoolean("useDoh"))
-            if (st.has("lockRotation")) prefs.setLockRotation(st.getBoolean("lockRotation"))
+            if (st.has("theme")) prefs.setTheme(st.optInt("theme", 0))
+            if (st.has("mode")) prefs.setMode(st.optInt("mode", 0))
+            if (st.has("maxHeight")) prefs.setMaxHeight(st.optInt("maxHeight", 720))
+            if (st.has("autoUpdate")) prefs.setAutoUpdate(st.optBoolean("autoUpdate", true))
+            if (st.has("pin")) prefs.setPin(st.optString("pin", ""))
+            if (st.has("mirror")) prefs.setMirror(st.optBoolean("mirror", false))
+            if (st.has("flip")) prefs.setFlip(st.optBoolean("flip", false))
+            if (st.has("sortAlpha")) prefs.setSortAlpha(st.optBoolean("sortAlpha", false))
+            if (st.has("useDoh")) {
+                val doh = st.optBoolean("useDoh", true)
+                DohClient.enabled = doh
+                prefs.setUseDoh(doh)
+            }
+            if (st.has("lockRotation")) prefs.setLockRotation(st.optBoolean("lockRotation", true))
             val lu = st.optString("lastUrl", "")
             if (lu.isNotBlank()) prefs.setLast(lu, st.optString("lastName", ""), st.optString("lastLogo", "").ifBlank { null })
         }
         o.optJSONArray("history")?.let { h ->
-            history.replaceAll((0 until h.length()).map {
-                val x = h.getJSONObject(it)
-                HistItem(x.getString("url"), x.optString("name"), x.optString("logo").ifBlank { null }, x.optString("group"))
-            })
+            val items = (0 until h.length()).mapNotNull { idx ->
+                val x = h.optJSONObject(idx) ?: return@mapNotNull null
+                val u = x.optString("url", "").trim()
+                if (u.isEmpty()) null else HistItem(u, x.optString("name"), x.optString("logo").ifBlank { null }, x.optString("group"))
+            }
+            if (items.isNotEmpty()) history.replaceAll(items)
         }
         o.optJSONObject("resumePositions")?.let { r ->
             val ed = ctx.getSharedPreferences("resume", Context.MODE_PRIVATE).edit()
-            r.keys().forEach { k -> ed.putLong(k, r.getLong(k)) }
+            r.keys().forEach { k ->
+                val v = r.optLong(k, -1L)
+                if (v >= 0L) ed.putLong(k, v)
+            }
             ed.apply()
         }
 
@@ -521,13 +719,61 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         val pls = o.optJSONArray("playlists") ?: JSONArray()
         val out = ArrayList<Triple<String, String, Boolean>>()
         val orders = HashMap<String, List<String>>()
+        var embeddedCount = 0
         for (i in 0 until pls.length()) {
-            val p = pls.getJSONObject(i)
-            val src = p.getString("source")
+            val p = pls.optJSONObject(i) ?: continue
+            val src = p.optString("source", "").trim()
+            if (src.isEmpty()) continue
+            val pName = p.optString("name", "قائمة")
+            val isFile = p.optBoolean("isFile", false)
             val ord = p.optJSONArray("channelOrder")
             if (ord != null && ord.length() > 0) orders[src] = (0 until ord.length()).map { ord.getString(it) }
-            if (src !in have) out.add(Triple(p.optString("name", "قائمة"), src, p.optBoolean("isFile", false)))
+            if (src !in have) {
+                val chArr = p.optJSONArray("channels")
+                if (chArr != null && chArr.length() > 0) {
+                    db.withTransaction {
+                        val pid = dao.insertPlaylist(
+                            Playlist(
+                                name = pName,
+                                source = src,
+                                isFile = isFile,
+                                count = chArr.length(),
+                                updatedAt = System.currentTimeMillis(),
+                            )
+                        )
+                        val rows = ArrayList<Channel>(chArr.length())
+                        for (j in 0 until chArr.length()) {
+                            val c = chArr.optJSONObject(j) ?: continue
+                            val cUrl = c.optString("url", "").trim()
+                            if (cUrl.isEmpty()) continue
+                            val cName = c.optString("name", "").ifBlank { ChannelNameNormalizer.suggestNameFromUrl(cUrl) ?: "قناة" }
+                            rows.add(
+                                Channel(
+                                    playlistId = pid,
+                                    name = cName,
+                                    url = cUrl,
+                                    logo = c.optString("logo", "").ifBlank { null },
+                                    groupTitle = c.optString("group", "غير مصنف"),
+                                    kind = c.optInt("kind", 0),
+                                    num = c.optInt("num", j + 1),
+                                    baseName = c.optString("baseName", "").ifBlank { ChannelNameNormalizer.baseName(cName) },
+                                    sortOrder = c.optInt("sortOrder", 0),
+                                )
+                            )
+                        }
+                        if (rows.isNotEmpty()) {
+                            dao.insertChannels(rows)
+                            dao.updatePlaylistCount(pid, rows.size)
+                            embeddedCount++
+                        } else {
+                            dao.deletePlaylist(pid)
+                        }
+                    }
+                } else {
+                    out.add(Triple(pName, src, isFile))
+                }
+            }
         }
-        Restored(out, orders, o.optJSONObject("settings")?.optString("activePlaylistSource", "") ?: "")
+        Restored(out, orders, o.optJSONObject("settings")?.optString("activePlaylistSource", "") ?: "", embeddedCount)
     }
 }

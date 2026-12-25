@@ -40,7 +40,7 @@ class Palette(
 
 // Flat "control room" palettes: warm-neutral ink grounds, one signal accent each. No wallpaper art.
 val Palettes = listOf(
-    Palette("نيلي", Color(0xFF4F7CFF), Color(0xFF9B5CFF), Color(0xFF070B16), Color(0xFF0E1424), Color(0xFFF2F4FB)),
+    Palette("بنفسجي", Color(0xFF7C5CFF), Color(0xFFE0479E), Color(0xFF08080F), Color(0xFF15151F), Color(0xFFF4F3FB)),
     Palette("عنبر", Color(0xFFFFB020), Color(0xFFFF7A3D), Color(0xFF0E0D0B), Color(0xFF191714), Color(0xFFF7F3EA)),
     Palette("زمردي", Color(0xFF10C98F), Color(0xFF22D3EE), Color(0xFF060F0D), Color(0xFF0C1A17), Color(0xFFEFF8F5)),
     Palette("وردي", Color(0xFFFF4D8D), Color(0xFFB04DFF), Color(0xFF110811), Color(0xFF1B0F1C), Color(0xFFFBF0F5)),
@@ -62,7 +62,7 @@ fun IptvTheme(themeId: Int, dark: Boolean, rtl: Boolean = true, content: @Compos
             secondary = p.secondary, onSecondary = Color(0xFF101010),
             background = p.darkBg, onBackground = Color(0xFFEEF1FA),
             surface = p.darkSurface, onSurface = Color(0xFFEEF1FA),
-            surfaceVariant = Color(0xFF151C31), onSurfaceVariant = Color(0xFF8E97B3),
+            surfaceVariant = Color(0xFF1E1E2C), onSurfaceVariant = Color(0xFF8E97B3),
             outline = Color(0xFF263050),
         )
     } else {
@@ -101,6 +101,6 @@ fun AppBackground(modifier: Modifier = Modifier) {
     val p = ex.palette
     Box(
         modifier.fillMaxSize().background(if (ex.dark) p.darkBg else p.lightBg)
-            .background(Brush.verticalGradient(listOf(p.primary.copy(alpha = if (ex.dark) 0.07f else 0.05f), Color.Transparent), endY = 700f))
+            .background(Brush.verticalGradient(listOf(p.primary.copy(alpha = if (ex.dark) 0.20f else 0.10f), Color.Transparent), endY = 700f))
     )
 }

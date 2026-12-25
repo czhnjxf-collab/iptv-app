@@ -77,14 +77,9 @@ class MainActivity : ComponentActivity() {
             val st by vm.settings.collectAsStateWithLifecycle()
             val s = st
             if (s == null) {
-                Box(Modifier.fillMaxSize().background(Color(0xFF010346)))
+                Box(Modifier.fillMaxSize().background(Color(0xFF08080F)))
             } else {
                 com.iptv.player.data.DohClient.enabled = s.useDoh
-                val dark = when (s.mode) {
-                    1 -> false
-                    2 -> true
-                    else -> isSystemInDarkTheme()
-                }
                 IptvTheme(s.theme, true) { AppRoot(vm, s) }
             }
         }
@@ -252,25 +247,22 @@ private fun BottomPill(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modi
         "مسلسلات" to Icons.Rounded.VideoLibrary,
         "المزيد" to Icons.Rounded.Menu,
     )
-    Column(modifier.fillMaxWidth().background(cs.background)) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(cs.outline.copy(alpha = 0.4f)))
-        Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            items.forEachIndexed { i, (label, icon) ->
-                val sel = i == tab
-                Column(
-                    Modifier.weight(1f).clickable { onTab(i) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.width(if (sel) 28.dp else 0.dp).height(2.dp).background(cs.primary))
-                    Spacer(Modifier.height(8.dp))
-                    Icon(icon, null, tint = if (sel) cs.primary else cs.onSurfaceVariant, modifier = Modifier.size(24.dp))
-                    Text(
-                        label, fontSize = 11.sp, maxLines = 1,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (sel) cs.primary else cs.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
+    Row(
+        modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
+            .fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(cs.surface).padding(6.dp),
+    ) {
+        items.forEachIndexed { i, (label, icon) ->
+            val sel = i == tab
+            val tint = if (sel) cs.onPrimary else cs.onSurfaceVariant
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                    .background(if (sel) cs.primary else Color.Transparent)
+                    .clickable { onTab(i) }.padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
+                Text(label, fontSize = 11.sp, maxLines = 1, color = tint,
+                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
@@ -279,14 +271,43 @@ private fun BottomPill(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modi
 @Composable
 private fun MoreScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, onOpen: () -> Unit) {
     var sub by rememberSaveable { mutableIntStateOf(0) }
+    val cs = MaterialTheme.colorScheme
+    val tabs = listOf("المفضلة", "قائمة القنوات", "القوائم", "الإعدادات")
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("المفضلة", "بدون نجوم", "القوائم", "الإعدادات").forEachIndexed { i, t -> Chip(t, sub == i) { sub = i } }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(cs.surface)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tabs.forEachIndexed { i, t ->
+                val sel = sub == i
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (sel) cs.primary else Color.Transparent)
+                        .clickable { sub = i }
+                        .padding(vertical = 9.dp, horizontal = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        t,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        color = if (sel) cs.onPrimary else cs.onSurfaceVariant,
+                    )
+                }
+            }
         }
         Box(Modifier.weight(1f)) {
             when (sub) {
-                0 -> FavoritesScreen(vm, showStars = true)
-                1 -> FavoritesScreen(vm, showStars = false)
+                0 -> FavoritesScreen(vm, showStars = true, onAdd = onAdd)
+                1 -> FavoritesScreen(vm, showStars = false, onAdd = onAdd)
                 2 -> PlaylistsScreen(vm, onAdd = onAdd, onOpen = onOpen)
                 else -> SettingsScreen(vm, s)
             }

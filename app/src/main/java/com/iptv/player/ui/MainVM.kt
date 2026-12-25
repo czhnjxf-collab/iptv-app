@@ -245,18 +245,25 @@ class MainVM(app: Application) : AndroidViewModel(app) {
         if (importState.value is ImportState.Running && !(isSilentImport && !silent)) return
         isSilentImport = silent
         importState.value = ImportState.Running(name, 0)
+        val appendTarget = if (existing == null && !isFile) activePlaylist.value else null
         try {
             val id = repo.import(existing, name, source, isFile, { n ->
                 importState.value = ImportState.Running(name, n)
             }, { b ->
                 importState.value = ImportState.Running(name, 0, b)
-            })
-            if (existing == null) {
+            }, appendToPlaylistId = appendTarget?.id)
+            val appended = appendTarget != null && id == appendTarget.id
+            if (existing == null && !appended) {
                 prefs.setActive(id)
                 kind.value = -1; group.value = ""; query.value = ""; selectedChannelName.value = null
             }
             importState.value = ImportState.Idle
-            if (!silent) msgChannel.trySend("تم تحميل القائمة بنجاح")
+            if (!silent) {
+                msgChannel.trySend(
+                    if (appended) "تمت إضافة القناة «$name» إلى «${appendTarget?.name}»"
+                    else "تم تحميل القائمة بنجاح"
+                )
+            }
         } catch (e: CancellationException) {
             if (silent) importState.value = ImportState.Idle
             throw e
@@ -311,19 +318,35 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun setFlip(b: Boolean) = viewModelScope.launch { prefs.setFlip(b) }
     fun setLockRotation(b: Boolean) = viewModelScope.launch { prefs.setLockRotation(b) }
 
-    // ---- backup ----
+    // ---- backup / M3U export ----
     fun backupTo(uri: Uri) {
         viewModelScope.launch {
             try {
                 val json = repo.exportJson(settings.value ?: Settings(), a.history.items.value)
                 withContext(Dispatchers.IO) {
-                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use {
-                        it.write(json.toByteArray(Charsets.UTF_8))
-                    }
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("no output stream")
+                    out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                 }
-                msgChannel.trySend("تم حفظ النسخة الاحتياطية")
+                msgChannel.trySend("تم حفظ النسخة الاحتياطية كاملة (بالإعدادات والقنوات والمفضلة)")
             } catch (e: Exception) {
                 msgChannel.trySend("تعذر حفظ النسخة الاحتياطية")
+            }
+        }
+    }
+
+    fun exportM3uTo(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val m3u = repo.exportFavoritesM3u()
+                withContext(Dispatchers.IO) {
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("no output stream")
+                    out.use { it.write(m3u.toByteArray(Charsets.UTF_8)) }
+                }
+                msgChannel.trySend("تم تصدير قائمة القنوات بصيغة M3U")
+            } catch (e: Exception) {
+                msgChannel.trySend("تعذر تصدير ملف M3U")
             }
         }
     }
@@ -331,12 +354,24 @@ class MainVM(app: Application) : AndroidViewModel(app) {
     fun restoreFrom(uri: Uri) {
         viewModelScope.launch {
             try {
-                val json = withContext(Dispatchers.IO) {
+                val raw = withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openInputStream(uri)
-                        ?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
+                        ?.use { String(it.readBytes(), Charsets.UTF_8).removePrefix("\uFEFF").trim() } ?: ""
                 }
-                val r = repo.restoreJson(json, prefs, a.history)
-                msgChannel.trySend("تمت استعادة الإعدادات والمفضلة والسجل، جاري تحميل القوائم")
+                if (raw.isEmpty()) {
+                    msgChannel.trySend("الملف فارغ")
+                    return@launch
+                }
+                // If the user picked an M3U/PLS file instead of a JSON backup, import it directly as a playlist!
+                if (!raw.startsWith("{")) {
+                    if (raw.contains("#EXTINF", true) || raw.contains("#EXTM3U", true) || raw.contains("[playlist]", true)) {
+                        addPlaylist("قائمة مستوردة", uri.toString(), true)
+                        return@launch
+                    }
+                    msgChannel.trySend("ملف النسخة الاحتياطية غير صالح")
+                    return@launch
+                }
+                val r = repo.restoreJson(raw, prefs, a.history)
                 var failed = 0
                 for ((n, src, isFile) in r.pending) {
                     runImport(null, n, src, isFile)
@@ -344,7 +379,12 @@ class MainVM(app: Application) : AndroidViewModel(app) {
                 }
                 for (p in dao.playlistsOnce()) r.orders[p.source]?.let { repo.saveChannelOrder(p.id, it) }
                 dao.playlistsOnce().firstOrNull { it.source == r.activeSource }?.let { prefs.setActive(it.id) }
-                msgChannel.trySend(if (failed == 0) "تمت استعادة النسخة الاحتياطية كاملة" else "تمت الاستعادة، وتعذر تحميل $failed قائمة (ملفات محلية أو روابط لا تعمل)")
+                msgChannel.trySend(
+                    when {
+                        failed == 0 -> "تمت استعادة النسخة الاحتياطية كاملة"
+                        else -> "تمت الاستعادة، وتعذر تحميل $failed قائمة خارجية"
+                    }
+                )
             } catch (e: Exception) {
                 msgChannel.trySend("ملف النسخة الاحتياطية غير صالح")
             }

@@ -65,7 +65,7 @@ import com.iptv.player.data.Repo
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(50)
     Box(
         Modifier
             .clip(shape)
@@ -89,7 +89,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 fun Logo(url: String?, name: String, size: Dp = 52.dp) {
     val cs = MaterialTheme.colorScheme
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(cs.surface).border(0.5.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
+        Modifier.size(size).clip(RoundedCornerShape(16.dp)).background(cs.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         var ok by remember(url) { mutableStateOf(false) }
@@ -237,11 +237,11 @@ fun ServerCard(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(if (nowPlaying) cs.primary.copy(alpha = 0.10f) else cs.surface)
             .then(
-                if (nowPlaying) Modifier.border(1.dp, cs.primary, RoundedCornerShape(10.dp))
-                else Modifier.border(0.5.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                if (nowPlaying) Modifier.border(1.dp, cs.primary, RoundedCornerShape(18.dp))
+                else Modifier.border(0.5.dp, cs.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
             )
             .clickable(onClick = onPlay)
             .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
@@ -348,52 +348,73 @@ fun ChannelRow(
 ) {
     val cs = MaterialTheme.colorScheme
     val displayName = remember(name) { ChannelNameNormalizer.cleanDisplayName(name).ifBlank { name } }
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (num != null && num > 0) {
-                Box(Modifier.width(52.dp), contentAlignment = Alignment.CenterStart) {
-                    val label = remember(num) { "%03d".format(num) }
-                    Text(
-                        label,
-                        fontFamily = NumFont,
-                        fontSize = if (num > 999) 15.sp else 20.sp,
-                        color = if (nowPlaying) cs.primary else cs.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Logo(logo, displayName, 46.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (nowPlaying) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(cs.primary))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(
-                        displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                        color = if (nowPlaying) cs.primary else cs.onSurface,
-                    )
-                }
-                Text(group, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = cs.onSurfaceVariant)
-            }
-            if (showFav) {
-                IconButton(onClick = onFav) {
-                    Icon(
-                        if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                        contentDescription = null,
-                        tint = if (isFav) cs.primary else cs.onSurfaceVariant,
-                    )
-                }
-            } else {
-                Spacer(Modifier.width(12.dp))
+    val cardShape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(cardShape)
+            .background(if (nowPlaying) cs.primary.copy(alpha = 0.12f) else cs.surface)
+            .border(
+                0.75.dp,
+                if (nowPlaying) cs.primary.copy(alpha = 0.7f) else cs.outline.copy(alpha = 0.38f),
+                cardShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (num != null && num > 0) {
+            Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
+                val label = remember(num) { "%03d".format(num) }
+                Text(
+                    label,
+                    fontFamily = NumFont,
+                    fontSize = if (num > 999) 14.sp else 18.sp,
+                    color = if (nowPlaying) cs.primary else cs.onSurfaceVariant,
+                    maxLines = 1,
+                )
             }
         }
-        Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(0.5.dp).background(cs.outline.copy(alpha = 0.3f)))
+        Logo(logo, displayName, 48.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (nowPlaying) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(cs.primary))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    displayName,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = if (nowPlaying) cs.primary else cs.onSurface,
+                )
+            }
+            if (group.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    group,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 12.sp,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
+        if (showFav) {
+            IconButton(onClick = onFav) {
+                Icon(
+                    if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                    contentDescription = null,
+                    tint = if (isFav) cs.primary else cs.onSurfaceVariant,
+                )
+            }
+        } else {
+            Spacer(Modifier.width(6.dp))
+        }
     }
 }
 
@@ -404,7 +425,7 @@ fun PosterTile(name: String, poster: String?, isFav: Boolean, onClick: () -> Uni
     val cs = MaterialTheme.colorScheme
     Box(
         Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(cs.surface)
             .combinedClickable(onClick = onClick, onLongClick = onLong),
     ) {
@@ -443,24 +464,30 @@ fun PosterTile(name: String, poster: String?, isFav: Boolean, onClick: () -> Uni
 @Composable
 fun ResumeHero(name: String, logo: String?, onPlay: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(shape).background(cs.surface).border(0.5.dp, cs.outline.copy(alpha = 0.5f), shape)
+            .clip(RoundedCornerShape(28.dp))
+            .background(cs.surface)
             .clickable(onClick = onPlay),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(4.dp).height(88.dp).background(cs.primary))
-        Spacer(Modifier.width(14.dp))
+        Image(
+            painterResource(R.drawable.home_banner), null,
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop,
+        )
+        Column(Modifier.padding(18.dp)) {
         Logo(logo, name, 56.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text("تابع من حيث وقفت", fontSize = 12.sp, color = cs.onSurfaceVariant)
-            Spacer(Modifier.height(2.dp))
-            Text(name, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(10.dp))
+        Text("تابع من حيث وقفت", fontSize = 13.sp, color = cs.onSurfaceVariant)
+        Text(name, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(cs.primary).padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.PlayArrow, null, tint = cs.onPrimary, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("شاهد الآن", color = cs.onPrimary, fontWeight = FontWeight.Bold)
         }
-        Box(Modifier.padding(end = 14.dp).size(48.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, null, tint = cs.onPrimary, modifier = Modifier.size(30.dp))
         }
     }
 }
@@ -482,7 +509,7 @@ fun EmptyState(title: String, subtitle: String, actionLabel: String? = null, onA
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = onAction,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
             ) { Text(actionLabel, fontWeight = FontWeight.Bold) }
         }
@@ -517,7 +544,7 @@ fun AppTextField(
         singleLine = singleLine,
         leadingIcon = leading,
         keyboardOptions = keyboardOptions,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(18.dp),
         modifier = modifier,
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedContainerColor = cs.surface,
@@ -612,7 +639,7 @@ fun AddPlaylistDialog(
                     }
                 }
                 val n = name.trim().ifBlank {
-                    runCatching { java.net.URL(u).host }.getOrNull()?.removePrefix("www.") ?: "قائمتي"
+                    ChannelNameNormalizer.suggestNameFromUrl(u) ?: "قائمتي"
                 }
                 onSaveUrl(n, u)
             }) { Text("حفظ وتحميل") }

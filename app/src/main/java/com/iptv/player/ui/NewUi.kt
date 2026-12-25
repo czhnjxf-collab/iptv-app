@@ -138,7 +138,7 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
     val displayName = remember(c.id, c.name, c.url) { ChannelNameNormalizer.displayName(c.name, c.url) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp)).background(cs.surface)
+            .clip(RoundedCornerShape(20.dp)).background(cs.surface)
             .combinedClickable(onClick = onPlay, onLongClick = onInfo)
             .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -167,34 +167,41 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
 private fun ChannelTile(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Unit, onFav: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
-        Modifier.width(86.dp).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onPlay, onLongClick = onInfo).padding(4.dp),
+        Modifier.padding(horizontal = 5.dp).width(112.dp).clip(RoundedCornerShape(22.dp)).background(cs.surface).combinedClickable(onClick = onPlay, onLongClick = onInfo).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val cleanC = remember(c.id, c.name, c.url) { ChannelNameNormalizer.displayName(c.name, c.url) }
         Box {
-            Logo(c.logo, c.name, 64.dp)
-            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onFav), contentAlignment = Alignment.Center) {
-                Icon(if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder, "مفضلة", tint = if (isFav) Gold else Color.White, modifier = Modifier.size(18.dp))
+            Logo(c.logo, cleanC, 92.dp)
+            Box(Modifier.align(Alignment.TopEnd).size(26.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onFav), contentAlignment = Alignment.Center) {
+                Icon(if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder, "مفضلة", tint = if (isFav) Gold else Color.White, modifier = Modifier.size(16.dp))
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(c.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = cs.onSurface, lineHeight = 14.sp)
+        Text(cleanC, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = cs.onSurface, lineHeight = 14.sp)
     }
 }
 
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+    Text(text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
 @Composable
-private fun KindTile(title: String, count: Int, brush: Brush, modifier: Modifier, onClick: () -> Unit) {
+private fun KindTile(title: String, count: Int, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
     Column(
-        modifier.height(92.dp).clip(RoundedCornerShape(18.dp)).background(brush).clickable(onClick = onClick).padding(12.dp),
+        modifier
+            .height(108.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.45f))))
+            .clickable(onClick = onClick)
+            .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Text("$count", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        Text("$count", fontFamily = NumFont, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 30.sp)
     }
 }
 
@@ -218,16 +225,17 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
     }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 96.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(cs.primary, cs.secondary))), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
-                }
-                Spacer(Modifier.width(10.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("IPTV", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = cs.onSurface)
-                    Text(active.name, fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1)
+                    Text("IPTV", fontWeight = FontWeight.Black, fontSize = 30.sp, color = cs.onBackground)
+                    Text(active.name, fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { goKind(0) }) { Icon(Icons.Rounded.Search, "بحث", tint = cs.onSurface) }
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape)
+                        .background(cs.surface)
+                        .clickable { goKind(0) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Search, "بحث", tint = cs.onSurface, modifier = Modifier.size(20.dp)) }
             }
         }
         item {
@@ -236,32 +244,18 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
             val hName = if (resumeUrl.isNotBlank()) s.lastName else first?.name
             val hLogo = if (resumeUrl.isNotBlank()) s.lastLogo.ifBlank { null } else first?.logo
             if (hName != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(22.dp))
-                        .background(Brush.linearGradient(listOf(cs.primary.copy(alpha = 0.55f), cs.secondary.copy(alpha = 0.55f))))
-                        .clickable {
-                            if (resumeUrl.isNotBlank()) PlayerActivity.start(ctx, resumeUrl, s.lastName, hLogo)
-                            else first?.let { playChannel(ctx, it, 0, "") }
-                        }.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Logo(hLogo, hName, 64.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (resumeUrl.isNotBlank()) "تابع المشاهدة" else "ابدأ المشاهدة", fontSize = 12.sp, color = Color.White.copy(alpha = 0.75f))
-                        Text(hName, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    Box(Modifier.size(46.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF2A2F6B), modifier = Modifier.size(30.dp))
-                    }
+                val cleanHero = remember(hName, resumeUrl) { ChannelNameNormalizer.displayName(hName, resumeUrl.ifBlank { first?.url }) }
+                ResumeHero(cleanHero, hLogo) {
+                    if (resumeUrl.isNotBlank()) PlayerActivity.start(ctx, resumeUrl, cleanHero, hLogo)
+                    else first?.let { playChannel(ctx, it, 0, "") }
                 }
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KindTile("مباشر", home.counts[0] ?: 0, Brush.linearGradient(listOf(Color(0xFF3B6BFF), Violet)), Modifier.weight(1f)) { goKind(0) }
-                KindTile("أفلام", home.counts[1] ?: 0, Brush.linearGradient(listOf(Color(0xFFFF4D8D), Color(0xFFFF9150))), Modifier.weight(1f)) { goKind(1) }
-                KindTile("مسلسلات", home.counts[2] ?: 0, Brush.linearGradient(listOf(Color(0xFF14B8A6), Color(0xFF3B82F6))), Modifier.weight(1f)) { goKind(2) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KindTile("مباشر", home.counts[0] ?: 0, cs.primary, Modifier.weight(1f)) { goKind(0) }
+                KindTile("أفلام", home.counts[1] ?: 0, cs.secondary, Modifier.weight(1f)) { goKind(1) }
+                KindTile("مسلسلات", home.counts[2] ?: 0, Color(0xFF10C98F), Modifier.weight(1f)) { goKind(2) }
             }
         }
         if (history.isNotEmpty()) {
@@ -274,9 +268,10 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
                                 .clickable { PlayerActivity.start(ctx, h.url, h.name, h.logo) }.padding(4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Logo(h.logo, h.name, 64.dp)
+                            val cleanH = remember(h.name, h.url) { ChannelNameNormalizer.displayName(h.name, h.url) }
+                            Logo(h.logo, cleanH, 60.dp)
                             Spacer(Modifier.height(6.dp))
-                            Text(h.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = cs.onSurface, lineHeight = 14.sp)
+                            Text(cleanH, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = cs.onSurface, lineHeight = 14.sp)
                         }
                     }
                 }
@@ -380,7 +375,7 @@ private fun CategoryGrid(cats: List<CategoryItem>, onPick: (String) -> Unit) {
         gridItems(cats, key = { it.title }) { c ->
             val idx = (c.title.hashCode() and 0x7fffffff) % brushes.size
             Row(
-                Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(16.dp)).background(brushes[idx])
+                Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(22.dp)).background(brushes[idx])
                     .clickable { onPick(c.title) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -370,28 +370,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun parseStreamUrl(raw: String): Pair<String, Map<String, String>> {
-        val clean = raw.trim()
-        val pipeIdx = clean.indexOf('|')
-        if (pipeIdx < 0) return normalizeScheme(clean) to emptyMap()
-        val baseUrl = normalizeScheme(clean.substring(0, pipeIdx).trim())
-        val params = clean.substring(pipeIdx + 1)
-        val headers = LinkedHashMap<String, String>()
-        for (part in params.split('&')) {
-            val eq = part.indexOf('=')
-            if (eq <= 0) continue
-            val k = Uri.decode(part.substring(0, eq).trim())
-            val v = Uri.decode(part.substring(eq + 1).trim())
-            if (k.isBlank() || v.isBlank()) continue
-            when (k.lowercase()) {
-                "user-agent", "user_agent", "ua" -> headers["User-Agent"] = v
-                "referer", "referrer" -> headers["Referer"] = v
-                "origin" -> headers["Origin"] = v
-                "cookie" -> headers["Cookie"] = v
-                "authorization" -> headers["Authorization"] = v
-                else -> headers[k] = v
-            }
-        }
-        return baseUrl to headers
+        val (baseUrl, headers) = Repo.splitUrlAndHeaders(raw)
+        return normalizeScheme(baseUrl) to headers
     }
 
     private fun detectMimeHint(cleanUrl: String): String? {

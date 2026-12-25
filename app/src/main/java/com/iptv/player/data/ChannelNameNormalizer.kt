@@ -54,15 +54,70 @@ object ChannelNameNormalizer {
      * Strips noisy leading numbers ("01 - MBC 1" -> "MBC 1"). If the saved name itself is just a
      * number (e.g. "1", "2"), falls back to a readable name from the stream URL when available.
      */
+    private val GENERIC_SEGMENTS = setOf(
+        "playlist", "index", "master", "live", "stream", "streams", "video", "audio",
+        "media", "hls", "dash", "chunklist", "manifest", "mono", "tracks", "out", "v1",
+        "hd", "sd", "fhd", "uhd", "tv", "channel", "channels", "api", "cdn", "edge",
+        "play", "watch", "get", "player", "content", "origin", "pub", "public", "app",
+    )
+
+    private val HOST_LIKE = Regex("""^[a-z0-9-]+(\.[a-z0-9-]+)+$""", RegexOption.IGNORE_CASE)
+    private val TOKEN_SUFFIX = Regex("""[-_][A-Za-z0-9]{10,}$""")
+    private val SHORT_HEX_OR_HASH = Regex("""^[a-f0-9]{12,}$""", RegexOption.IGNORE_CASE)
+
+    fun isHostnameLike(raw: String?): Boolean {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty() || s.contains(' ')) return false
+        return HOST_LIKE.matches(s)
+    }
+
+    /**
+     * Derives a clean, readable channel name from a stream URL instead of a raw CDN hostname
+     * (e.g. "https://rotana.hibridcdn.net/rotananet/cinemamasr_net-7Y83PP5adWixDF93/playlist.m3u8"
+     *  -> "cinemamasr" / "Cinamamasr").
+     */
+    fun suggestNameFromUrl(rawUrl: String): String? {
+        val clean = rawUrl.substringBefore('|').trim()
+        val parsed = runCatching { URL(clean) }.getOrNull() ?: return null
+        val pathParts = parsed.path
+            .split('/')
+            .map { seg ->
+                runCatching { java.net.URLDecoder.decode(seg, "UTF-8") }.getOrDefault(seg)
+                    .substringBeforeLast('.')
+                    .trim()
+            }
+            .filter { it.isNotBlank() }
+
+        for (seg in pathParts.asReversed()) {
+            val noToken = TOKEN_SUFFIX.replace(seg, "")
+            val stripped = noToken
+                .replace(Regex("_(?:net|tv|hd|fhd|sd|live|stream|hls|ar|en|org|com)$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("^(?:live|ch|channel)[-_]", RegexOption.IGNORE_CASE), "")
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .replace(Regex("\s+"), " ")
+                .trim()
+            val low = stripped.lowercase()
+            if (stripped.isBlank() || isMostlyNumeric(stripped)) continue
+            if (low in GENERIC_SEGMENTS || low.startsWith("tracks ")) continue
+            if (SHORT_HEX_OR_HASH.matches(seg)) continue
+            if (stripped.length >= 2) {
+                return stripped.split(' ').joinToString(" ") { w ->
+                    if (w.length <= 3 && w.all { it.isLetter() }) w.uppercase()
+                    else w.replaceFirstChar { it.uppercaseChar() }
+                }
+            }
+        }
+        return parsed.host.removePrefix("www.").takeIf { it.isNotBlank() }
+    }
+
     fun displayName(raw: String, url: String? = null): String {
         val cleaned = cleanDisplayName(raw)
-        if (!isMostlyNumeric(cleaned)) return cleaned
+        if (!isMostlyNumeric(cleaned) && !isHostnameLike(cleaned)) return cleaned
         if (!url.isNullOrBlank()) {
-            val filePart = url.substringBefore('|').substringAfterLast('/').substringBefore('?').substringBeforeLast('.')
-            val decoded = runCatching { java.net.URLDecoder.decode(filePart, "UTF-8") }.getOrDefault(filePart)
-                .replace('_', ' ').replace('-', ' ').trim()
-            if (decoded.isNotBlank() && !isMostlyNumeric(decoded)) {
-                return cleanDisplayName(decoded)
+            val suggested = suggestNameFromUrl(url)
+            if (!suggested.isNullOrBlank() && !isHostnameLike(suggested)) {
+                return suggested
             }
         }
         return cleaned.ifBlank { raw.trim() }

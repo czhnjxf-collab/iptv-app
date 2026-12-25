@@ -110,7 +110,7 @@ import com.iptv.player.player.PlayerActivity
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FavoritesScreen(vm: MainVM, showStars: Boolean = true) {
+fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val favs by vm.favorites.collectAsStateWithLifecycle()
@@ -118,28 +118,111 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true) {
     val favUrls by vm.favoriteUrls.collectAsStateWithLifecycle()
     val q by vm.favQuery.collectAsStateWithLifecycle()
     var showHistory by remember { mutableStateOf(false) }
+    var sortAz by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    val displayedFavs = remember(favs, sortAz) {
+        if (sortAz) {
+            favs.sortedBy {
+                com.iptv.player.data.ChannelNameNormalizer.displayName(it.name, it.url).lowercase()
+            }
+        } else {
+            favs
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // Unified modern header: title + compact toggle + A-Z sort + direct Add button
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(if (showStars) "قنواتي" else "بدون نجوم", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = cs.onBackground)
-            Spacer(Modifier.width(10.dp))
-            TextTab("المفضلة", !showHistory, 15.sp) { showHistory = false }
-            TextTab("السجل", showHistory, 15.sp) { showHistory = true }
-            Spacer(Modifier.weight(1f))
+            Text(
+                if (showStars) "المفضلة" else "قائمة القنوات",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = cs.onBackground,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            // Compact segmented switcher (القنوات / السجل)
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(cs.surface)
+                    .border(0.75.dp, cs.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                    .padding(3.dp),
+            ) {
+                listOf("القنوات" to false, "السجل" to true).forEach { (label, isHist) ->
+                    val sel = showHistory == isHist
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (sel) cs.primary else Color.Transparent)
+                            .clickable { showHistory = isHist }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 12.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (sel) cs.onPrimary else cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (!showHistory) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (sortAz) cs.primary.copy(alpha = 0.2f) else cs.surface)
+                        .border(
+                            0.75.dp,
+                            if (sortAz) cs.primary else cs.outline.copy(alpha = 0.4f),
+                            RoundedCornerShape(16.dp),
+                        )
+                        .clickable { sortAz = !sortAz },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.SortByAlpha,
+                        contentDescription = "ترتيب أبجدي",
+                        tint = if (sortAz) cs.primary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (onAdd != null && !showHistory) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(cs.primary)
+                        .clickable { onAdd() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "إضافة ملف أو رابط",
+                        tint = cs.onPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
             if (showHistory && hist.isNotEmpty()) {
-                TextButton(onClick = { vm.clearHistory() }) { Text("مسح السجل", color = cs.error) }
+                IconButton(onClick = { vm.clearHistory() }, modifier = Modifier.size(38.dp)) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "مسح السجل", tint = cs.error)
+                }
             }
         }
+
         if (showHistory) {
             if (hist.isEmpty()) {
                 EmptyState("السجل فارغ", "القنوات اللي تشاهدها تظهر هنا")
                 return@Column
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+            LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 110.dp)) {
                 items(hist, key = { it.url }) { h ->
                     val cleanName = remember(h.name, h.url) { com.iptv.player.data.ChannelNameNormalizer.displayName(h.name, h.url) }
                     ChannelRow(
@@ -152,25 +235,35 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true) {
             }
             return@Column
         }
+
         if (favs.isEmpty() && q.isEmpty()) {
             EmptyState(
-                if (showStars) "لا توجد قنوات مفضلة" else "لا توجد قنوات هنا بعد",
-                if (showStars) "اضغط على النجمة بجانب أي قناة لإضافتها هنا" else "أضف قنوات من المفضلة لتظهر هنا بدون نجوم",
+                if (showStars) "لا توجد قنوات مفضلة" else "قائمة القنوات فارغة",
+                if (showStars) "اضغط على النجمة بجانب أي قناة لإضافتها هنا" else "أضف ملف M3U خارجي أو رابط مباشر من الزر بالأسفل",
+                actionLabel = if (!showStars && onAdd != null) "إضافة ملف أو رابط" else null,
+                onAction = onAdd,
             )
             return@Column
         }
+
         AppTextField(
-            value = q, onChange = { vm.favQuery.value = it }, placeholder = "ابحث في المفضلة…",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            value = q,
+            onChange = { vm.favQuery.value = it },
+            placeholder = if (showStars) "ابحث في المفضلة…" else "ابحث في قائمة القنوات…",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             leading = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant) },
         )
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
-            items(favs.size, key = { favs[it].url }) { idx ->
-                val f = favs[idx]
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(6.dp))
+
+        LazyColumn(contentPadding = PaddingValues(top = 2.dp, bottom = 110.dp)) {
+            items(displayedFavs.size, key = { displayedFavs[it].url }) { idx ->
+                val f = displayedFavs[idx]
+                val cleanName = remember(f.name, f.url) { com.iptv.player.data.ChannelNameNormalizer.displayName(f.name, f.url) }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(Modifier.weight(1f)) {
-                        val cleanName = remember(f.name, f.url) { com.iptv.player.data.ChannelNameNormalizer.displayName(f.name, f.url) }
                         ChannelRow(
                             num = null, name = cleanName, group = f.groupTitle, logo = f.logo, isFav = true,
                             showFav = showStars,
@@ -178,12 +271,28 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true) {
                             onFav = { vm.toggleFavorite(f.url, cleanName, f.logo, f.groupTitle) },
                         )
                     }
-                    if (q.isEmpty()) Column {
-                        IconButton(enabled = idx > 0, onClick = { vm.moveFavorite(f.url, -1) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.KeyboardArrowUp, "فوق", tint = if (idx > 0) cs.primary else cs.outline)
-                        }
-                        IconButton(enabled = idx < favs.size - 1, onClick = { vm.moveFavorite(f.url, 1) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, "تحت", tint = if (idx < favs.size - 1) cs.primary else cs.outline)
+                    if (q.isEmpty() && !sortAz) {
+                        Column(
+                            Modifier.padding(end = 10.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(cs.surface)
+                                .border(0.75.dp, cs.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            IconButton(
+                                enabled = idx > 0,
+                                onClick = { vm.moveFavorite(f.url, -1) },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(Icons.Rounded.KeyboardArrowUp, "أعلى", tint = if (idx > 0) cs.primary else cs.outline.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                enabled = idx < displayedFavs.size - 1,
+                                onClick = { vm.moveFavorite(f.url, 1) },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, "أسفل", tint = if (idx < displayedFavs.size - 1) cs.primary else cs.outline.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                 }
@@ -211,7 +320,7 @@ fun PlaylistsScreen(vm: MainVM, onAdd: () -> Unit, onOpen: () -> Unit) {
         ) {
             Text("قوائمي", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = cs.onBackground, modifier = Modifier.weight(1f))
             Button(
-                onClick = onAdd, shape = RoundedCornerShape(10.dp),
+                onClick = onAdd, shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
             ) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
@@ -231,9 +340,9 @@ fun PlaylistsScreen(vm: MainVM, onAdd: () -> Unit, onOpen: () -> Unit) {
                 val isActive = p.id == active?.id
                 Row(
                     Modifier.fillMaxWidth().height(IntrinsicSize.Min)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(cs.surface)
-                        .border(0.5.dp, if (isActive) cs.primary.copy(alpha = 0.7f) else cs.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .border(0.5.dp, if (isActive) cs.primary.copy(alpha = 0.7f) else cs.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                         .clickable { vm.setActive(p); onOpen() },
                 ) {
                     Box(Modifier.width(4.dp).fillMaxHeight().background(if (isActive) cs.primary else Color.Transparent))
@@ -302,6 +411,9 @@ fun SettingsScreen(vm: MainVM, s: Settings) {
 
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) vm.backupTo(uri)
+    }
+    val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri: Uri? ->
+        if (uri != null) vm.exportM3uTo(uri)
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) vm.restoreFrom(uri)
@@ -401,6 +513,10 @@ fun SettingsScreen(vm: MainVM, s: Settings) {
                         restore.launch(arrayOf("application/json", "text/plain", "*/*"))
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                ActionButton("تصدير قائمة القنوات (M3U)", Icons.Rounded.Share, Modifier.fillMaxWidth()) {
+                    exportM3u.launch("iptv-channels.m3u")
+                }
             }
         }
 
@@ -421,7 +537,7 @@ fun SettingsScreen(vm: MainVM, s: Settings) {
 
         item {
             Text(
-                "iptv  •  الإصدار 1.0\nمشغّل فقط، المحتوى من القوائم التي تضيفها أنت.",
+                "IPTV  •  الإصدار 2.3\nمشغّل فقط — المحتوى من القوائم التي تضيفها أنت.",
                 fontSize = 12.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
@@ -451,15 +567,9 @@ fun SettingsScreen(vm: MainVM, s: Settings) {
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(cs.outline.copy(alpha = 0.35f)))
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(3.dp).height(14.dp).background(cs.primary))
-            Spacer(Modifier.width(8.dp))
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = cs.onBackground)
-        }
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cs.surface).padding(16.dp)) {
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = cs.primary)
+        Spacer(Modifier.height(12.dp))
         content()
         Spacer(Modifier.height(8.dp))
     }
@@ -469,7 +579,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 private fun ActionButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, cs.primary.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+        modifier.clip(RoundedCornerShape(16.dp)).border(1.dp, cs.primary.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick).padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
