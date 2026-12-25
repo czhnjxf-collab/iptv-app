@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -146,7 +147,7 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(20.dp)).background(cs.surface)
-            .combinedClickable(onClick = onPlay, onLongClick = onInfo)
+            .clickable(onClick = onPlay)
             .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -163,6 +164,9 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
                 }
             }
         }
+        IconButton(onClick = onInfo) {
+            Icon(Icons.Outlined.Info, "معلومات القناة", tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
         IconButton(onClick = onFav) {
             Icon(if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder, null, tint = if (isFav) Gold else cs.onSurfaceVariant)
         }
@@ -174,7 +178,7 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
 private fun ChannelTile(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Unit, onFav: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
-        Modifier.padding(horizontal = 5.dp).width(112.dp).clip(RoundedCornerShape(22.dp)).background(cs.surface).combinedClickable(onClick = onPlay, onLongClick = onInfo).padding(10.dp),
+        Modifier.padding(horizontal = 5.dp).width(112.dp).clip(RoundedCornerShape(22.dp)).background(cs.surface).clickable(onClick = onPlay).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val cleanC = remember(c.id, c.name, c.url) { ChannelNameNormalizer.displayName(c.name, c.url) }
@@ -399,7 +403,7 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
                         PosterTile(c.name, c.logo, c.url in favs,
                             onClick = { playChannel(ctx, c, kindArg, group) },
                             onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
-                            onLong = { info = c })
+                            onInfo = { info = c })
                     }
                 }
             }

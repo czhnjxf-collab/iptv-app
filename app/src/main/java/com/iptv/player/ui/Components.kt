@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -346,7 +347,7 @@ fun ChannelRow(
     showFav: Boolean = true,
     onClick: () -> Unit,
     onFav: () -> Unit,
-    onLong: (() -> Unit)? = null,
+    onInfo: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val displayName = remember(name) { ChannelNameNormalizer.cleanDisplayName(name).ifBlank { name } }
@@ -362,7 +363,7 @@ fun ChannelRow(
                 if (nowPlaying) cs.primary.copy(alpha = 0.7f) else cs.outline.copy(alpha = 0.38f),
                 cardShape,
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLong)
+            .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -406,6 +407,11 @@ fun ChannelRow(
                 )
             }
         }
+        onInfo?.let { info ->
+            IconButton(onClick = info) {
+                Icon(Icons.Outlined.Info, "معلومات القناة", tint = cs.onSurfaceVariant)
+            }
+        }
         if (showFav) {
             IconButton(onClick = onFav) {
                 Icon(
@@ -423,13 +429,13 @@ fun ChannelRow(
 /** Movie / series poster: portrait tile, title over a legibility scrim. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-fun PosterTile(name: String, poster: String?, isFav: Boolean, onClick: () -> Unit, onFav: () -> Unit, onLong: (() -> Unit)? = null) {
+fun PosterTile(name: String, poster: String?, isFav: Boolean, onClick: () -> Unit, onFav: () -> Unit, onInfo: (() -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     Box(
         Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(18.dp))
             .background(cs.surface)
-            .combinedClickable(onClick = onClick, onLongClick = onLong),
+            .clickable(onClick = onClick),
     ) {
         var ok by remember(poster) { mutableStateOf(false) }
         if (!ok) {
@@ -458,6 +464,11 @@ fun PosterTile(name: String, poster: String?, isFav: Boolean, onClick: () -> Uni
                 if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder, null,
                 tint = if (isFav) cs.primary else Color.White, modifier = Modifier.size(20.dp),
             )
+        }
+        onInfo?.let { info ->
+            Box(Modifier.align(Alignment.TopStart).clickable(onClick = info).padding(7.dp)) {
+                Icon(Icons.Outlined.Info, "معلومات القناة", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

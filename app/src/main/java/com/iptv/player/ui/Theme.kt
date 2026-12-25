@@ -46,6 +46,8 @@ val Palettes = listOf(
     Palette("وردي", Color(0xFFFF4D8D), Color(0xFFB04DFF), Color(0xFF110811), Color(0xFF1B0F1C), Color(0xFFFBF0F5)),
     Palette("أحمر", Color(0xFFFF3B5C), Color(0xFFFF8A4D), Color(0xFF110708), Color(0xFF1C0E10), Color(0xFFFBF0F1)),
     Palette("سماوي", Color(0xFF22D3EE), Color(0xFF4F7CFF), Color(0xFF05101A), Color(0xFF0B1B29), Color(0xFFEFF7FB)),
+    // Dark blue: navy ground in dark mode, blue-tinted paper in light mode, same two accents in both.
+    Palette("أزرق داكن", Color(0xFF2F6BFF), Color(0xFF38BDF8), Color(0xFF050B1A), Color(0xFF0D1730), Color(0xFFEDF2FD)),
 )
 
 class Extras(val dark: Boolean, val palette: Palette)
