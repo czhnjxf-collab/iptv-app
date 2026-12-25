@@ -337,6 +337,9 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                     .header("Accept-Language", "en-US,en;q=0.9,ar;q=0.8")
                     .build()
                 val resp = DohClient.client.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
+                var doRedirect = false
+                var doNextAgent = false
+                var finished = false
                 resp.use { r ->
                     val code = r.code
                     if (code in 300..399) {
@@ -344,20 +347,20 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                             ?: throw ImportException("إعادة توجيه غير صالحة")
                         url = URL(URL(url), loc).toString()
                         if (++redirects > 12) throw ImportException("تحويلات كثيرة جدًا")
-                        continue
-                    }
-                    if (code == 400 || code == 401 || code == 403 || code == 406 || code == 429 || code in 500..599) {
+                        doRedirect = true
+                    } else if (code == 400 || code == 401 || code == 403 || code == 406 || code == 429 || code in 500..599) {
                         lastCode = code
                         retryNext = true
-                        break
-                    }
-                    if (code != 200) throw ImportException(
-                        when (code) {
-                            404 -> "الرابط غير موجود (404)"
-                            451 -> "المحتوى محجوب في منطقتك (451)"
-                            else -> "فشل التحميل (رمز $code)"
-                        }
-                    )
+                        doNextAgent = true
+                    } else if (code != 200) {
+                        throw ImportException(
+                            when (code) {
+                                404 -> "الرابط غير موجود (404)"
+                                451 -> "المحتوى محجوب في منطقتك (451)"
+                                else -> "فشل التحميل (رمز $code)"
+                            }
+                        )
+                    } else {
                     val body = r.body ?: throw ImportException("الرد فارغ من السيرفر")
                     val ct = (r.header("Content-Type") ?: "").lowercase()
                     val isPlaylistType = ct.contains("mpegurl") || ct.contains("m3u") ||
@@ -385,8 +388,12 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                         }
                         copyCounting(i, out, probe, read, onDownload)
                     }
-                    return FetchOutcome.PLAYLIST_FILE
+                    finished = true
+                    }
                 }
+                if (doRedirect) continue
+                if (doNextAgent) break
+                if (finished) return FetchOutcome.PLAYLIST_FILE
             }
             if (!retryNext) break
         }

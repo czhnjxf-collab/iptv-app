@@ -137,7 +137,7 @@ object M3uParser {
 
         val fromId = tvgId?.trim()
             ?.takeIf { it.isNotBlank() && !ChannelNameNormalizer.isMostlyNumeric(it) }
-            ?.replace(Regex("\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("\\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
             ?.replace('_', ' ')
             ?.trim()
         if (!fromId.isNullOrBlank()) return fromId
