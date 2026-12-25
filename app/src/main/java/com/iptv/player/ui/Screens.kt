@@ -119,7 +119,8 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? 
     val q by vm.favQuery.collectAsStateWithLifecycle()
     var showHistory by remember { mutableStateOf(false) }
     var sortAz by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf<String?>(null) }
+    val drag = rememberDragReorderState()
+    val haptics = LocalHapticFeedback.current
 
     val displayedFavs = remember(favs, sortAz) {
         if (sortAz) {
@@ -255,10 +256,10 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? 
             leading = { Icon(Icons.Rounded.Search, null, tint = cs.onSurfaceVariant) },
         )
         Spacer(Modifier.height(6.dp))
-        if (moving != null) {
+        if (drag.dragging()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("اضغط على المكان الجديد", color = cs.primary, modifier = Modifier.weight(1f))
-                TextButton(onClick = { moving = null }) { Text("إلغاء") }
+                Text("اسحب القناة لمكانها الجديد ثم ارفع إيدك", color = cs.primary, modifier = Modifier.weight(1f))
+                TextButton(onClick = { drag.cancel() }) { Text("إلغاء") }
             }
         }
 
@@ -267,19 +268,19 @@ fun FavoritesScreen(vm: MainVM, showStars: Boolean = true, onAdd: (() -> Unit)? 
                 val f = displayedFavs[idx]
                 val cleanName = remember(f.name, f.url) { com.iptv.player.data.ChannelNameNormalizer.displayName(f.name, f.url) }
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth()
+                        .dragReorder(drag, idx, displayedFavs.size, haptics) { from, to ->
+                            if (from in displayedFavs.indices && to in displayedFavs.indices) {
+                                vm.moveFavoriteTo(displayedFavs[from].url, displayedFavs[to].url)
+                            }
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f)) {
                         ChannelRow(
                             num = null, name = cleanName, group = f.groupTitle, logo = f.logo, isFav = true,
                             showFav = showStars,
-                            onClick = {
-                                val m = moving
-                                if (m == null) PlayerActivity.start(ctx, f.url, cleanName, f.logo, scope = 2)
-                                else { vm.moveFavoriteTo(m, f.url); moving = null }
-                            },
-                            onLong = { sortAz = false; moving = f.url },
+                            onClick = { PlayerActivity.start(ctx, f.url, cleanName, f.logo, scope = 2) },
                             onFav = { vm.toggleFavorite(f.url, cleanName, f.logo, f.groupTitle) },
                         )
                     }

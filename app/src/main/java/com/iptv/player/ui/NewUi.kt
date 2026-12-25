@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +56,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -221,7 +224,9 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
     val history by vm.history.collectAsStateWithLifecycle()
     val favs by vm.favoriteUrls.collectAsStateWithLifecycle()
     var info by remember { mutableStateOf<Channel?>(null) }
-    var moving by remember { mutableStateOf<Channel?>(null) }
+    val homeDrag = rememberDragReorderState()
+    val homeHaptics = LocalHapticFeedback.current
+    val homeGap = with(LocalDensity.current) { 8.dp.toPx() }
 
     if (playlists == null) return
     if (playlists.isEmpty() || active == null) {
@@ -283,20 +288,30 @@ fun NewHomeScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, goKind: (Int) -> U
             }
         }
         if (home.live.isNotEmpty()) {
-            item { SectionTitle(if (moving == null) "القنوات" else "اضغط على المكان الجديد") }
+            item { SectionTitle(if (homeDrag.dragging()) "اسحب لمكانها الجديد" else "القنوات") }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    items(home.live, key = { it.id }) { c ->
-                        ChannelTile(c, c.url in favs, onPlay = {
-                            val m = moving
-                            if (m == null) playChannel(ctx, c, 0, "") else { vm.moveChannel(m, c); moving = null }
-                        }, onInfo = { info = c }, onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) })
+                    itemsIndexed(home.live, key = { _, c -> c.id }) { idx, c ->
+                        Box(
+                            Modifier.dragReorder(
+                                homeDrag, idx, home.live.size, homeHaptics,
+                                gapX = homeGap, horizontal = true,
+                            ) { from, to ->
+                                if (from in home.live.indices && to in home.live.indices) {
+                                    vm.moveChannel(home.live[from], home.live[to])
+                                }
+                            },
+                        ) {
+                            ChannelTile(c, c.url in favs, onPlay = {
+                                playChannel(ctx, c, 0, "")
+                            }, onInfo = { info = c }, onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) })
+                        }
                     }
                 }
             }
         }
     }
-    info?.let { ch -> ChannelInfoSheet(ch, onMove = { moving = ch; info = null }) { info = null } }
+    info?.let { ch -> ChannelInfoSheet(ch) { info = null } }
 }
 
 // ------------------------------------------------------------------ Live / Movies / Series
@@ -314,7 +329,9 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
     val items = vm.channels.collectAsLazyPagingItems()
     var showCats by rememberSaveable { mutableStateOf(false) }
     var info by remember { mutableStateOf<Channel?>(null) }
-    var moving by remember(kindArg) { mutableStateOf<Channel?>(null) }
+    val drag = rememberDragReorderState()
+    val haptics = LocalHapticFeedback.current
+    val gapPx = with(LocalDensity.current) { 10.dp.toPx() }
     val title = when (kindArg) { 0 -> "مباشر"; 1 -> "أفلام"; else -> "مسلسلات" }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -333,10 +350,10 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        moving?.let { m ->
+        if (drag.dragging()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("اضغط على المكان الجديد لـ ${m.name}", color = cs.primary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Chip("إلغاء", false) { moving = null }
+                Text("اسحب لمكانها الجديد ثم ارفع إيدك", color = cs.primary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Chip("إلغاء", false) { drag.cancel() }
             }
         }
         if (showCats) {
@@ -345,15 +362,20 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
                     val c = items[i]
-                    if (c != null) ChannelItem(
-                        c, c.url in favs,
-                        onPlay = {
-                            val m = moving
-                            if (m == null) playChannel(ctx, c, kindArg, group) else { vm.moveChannel(m, c); moving = null }
+                    if (c != null) Box(
+                        Modifier.dragReorder(drag, i, items.itemCount, haptics) { from, to ->
+                            val a = items.peek(from)
+                            val b = items.peek(to)
+                            if (a != null && b != null) vm.moveChannel(a, b)
                         },
-                        onInfo = { info = c },
-                        onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
-                    )
+                    ) {
+                        ChannelItem(
+                            c, c.url in favs,
+                            onPlay = { playChannel(ctx, c, kindArg, group) },
+                            onInfo = { info = c },
+                            onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
+                        )
+                    }
                 }
             }
         } else {
@@ -364,18 +386,26 @@ fun BrowseScreen(vm: MainVM, kindArg: Int) {
             ) {
                 items(items.itemCount, key = items.itemKey { it.id }) { i ->
                     val c = items[i]
-                    if (c != null) PosterTile(c.name, c.logo, c.url in favs,
-                        onClick = {
-                            val m = moving
-                            if (m == null) playChannel(ctx, c, kindArg, group) else { vm.moveChannel(m, c); moving = null }
+                    if (c != null) Box(
+                        Modifier.dragReorder(
+                            drag, i, items.itemCount, haptics,
+                            cols = 3, gapX = gapPx, gapY = gapPx,
+                        ) { from, to ->
+                            val a = items.peek(from)
+                            val b = items.peek(to)
+                            if (a != null && b != null) vm.moveChannel(a, b)
                         },
-                        onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
-                        onLong = { info = c })
+                    ) {
+                        PosterTile(c.name, c.logo, c.url in favs,
+                            onClick = { playChannel(ctx, c, kindArg, group) },
+                            onFav = { vm.toggleFavorite(c.url, c.name, c.logo, c.groupTitle) },
+                            onLong = { info = c })
+                    }
                 }
             }
         }
     }
-    info?.let { ch -> ChannelInfoSheet(ch, onMove = { vm.setSortAlpha(false); moving = ch; info = null }) { info = null } }
+    info?.let { ch -> ChannelInfoSheet(ch) { info = null } }
 }
 
 @Composable
