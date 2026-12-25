@@ -110,7 +110,7 @@ import com.iptv.player.player.PlayerActivity
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FavoritesScreen(vm: MainVM) {
+fun FavoritesScreen(vm: MainVM, showStars: Boolean = true) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val favs by vm.favorites.collectAsStateWithLifecycle()
@@ -125,7 +125,7 @@ fun FavoritesScreen(vm: MainVM) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("قنواتي", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = cs.onBackground)
+            Text(if (showStars) "قنواتي" else "بدون نجوم", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = cs.onBackground)
             Spacer(Modifier.width(10.dp))
             TextTab("المفضلة", !showHistory, 15.sp) { showHistory = false }
             TextTab("السجل", showHistory, 15.sp) { showHistory = true }
@@ -141,17 +141,22 @@ fun FavoritesScreen(vm: MainVM) {
             }
             LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
                 items(hist, key = { it.url }) { h ->
+                    val cleanName = remember(h.name, h.url) { com.iptv.player.data.ChannelNameNormalizer.displayName(h.name, h.url) }
                     ChannelRow(
-                        num = null, name = h.name, group = h.group, logo = h.logo, isFav = h.url in favUrls,
-                        onClick = { PlayerActivity.start(ctx, h.url, h.name, h.logo) },
-                        onFav = { vm.toggleFavorite(h.url, h.name, h.logo, h.group) },
+                        num = null, name = cleanName, group = h.group, logo = h.logo, isFav = h.url in favUrls,
+                        showFav = showStars,
+                        onClick = { PlayerActivity.start(ctx, h.url, cleanName, h.logo) },
+                        onFav = { vm.toggleFavorite(h.url, cleanName, h.logo, h.group) },
                     )
                 }
             }
             return@Column
         }
         if (favs.isEmpty() && q.isEmpty()) {
-            EmptyState("لا توجد قنوات مفضلة", "اضغط على النجمة بجانب أي قناة لإضافتها هنا")
+            EmptyState(
+                if (showStars) "لا توجد قنوات مفضلة" else "لا توجد قنوات هنا بعد",
+                if (showStars) "اضغط على النجمة بجانب أي قناة لإضافتها هنا" else "أضف قنوات من المفضلة لتظهر هنا بدون نجوم",
+            )
             return@Column
         }
         AppTextField(
@@ -165,10 +170,12 @@ fun FavoritesScreen(vm: MainVM) {
                 val f = favs[idx]
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
+                        val cleanName = remember(f.name, f.url) { com.iptv.player.data.ChannelNameNormalizer.displayName(f.name, f.url) }
                         ChannelRow(
-                            num = null, name = f.name, group = f.groupTitle, logo = f.logo, isFav = true,
-                            onClick = { PlayerActivity.start(ctx, f.url, f.name, f.logo, scope = 2) },
-                            onFav = { vm.toggleFavorite(f.url, f.name, f.logo, f.groupTitle) },
+                            num = null, name = cleanName, group = f.groupTitle, logo = f.logo, isFav = true,
+                            showFav = showStars,
+                            onClick = { PlayerActivity.start(ctx, f.url, cleanName, f.logo, scope = 2) },
+                            onFav = { vm.toggleFavorite(f.url, cleanName, f.logo, f.groupTitle) },
                         )
                     }
                     if (q.isEmpty()) Column {
@@ -332,6 +339,14 @@ fun SettingsScreen(vm: MainVM, s: Settings) {
                         Text("المشغل يبقى بوضع أفقي ثابت حتى لو قلبت الهاتف", fontSize = 12.sp, color = cs.onSurfaceVariant)
                     }
                     Switch(checked = s.lockRotation, onCheckedChange = { vm.setLockRotation(it) })
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("DNS مشفّر (DoH)", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("يستخدم Cloudflare وGoogle لتخطي حجب الـ DNS تلقائيًا", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                    }
+                    Switch(checked = s.useDoh, onCheckedChange = { vm.setUseDoh(it) })
                 }
             }
         }

@@ -31,7 +31,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
             "mp4", "mkv", "avi", "mov", "webm", "m4v", "flv", "wmv", "3gp",
             "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "ogv", "asf",
         )
-        val LIVE_EXTS = setOf("ts", "m2ts", "mts", "flv")
+        val LIVE_EXTS = setOf("ts", "m2ts", "mts", "flv", "mp3", "aac", "ogg", "opus", "flac", "wav", "wma", "m4a")
 
         fun cleanUrl(raw: String): String =
             raw.replace(INVISIBLE_CHARS, "").trim().replace(" ", "%20")
@@ -48,8 +48,11 @@ class Repo(private val ctx: Context, private val db: AppDb) {
 
         fun isDirectStreamProtocol(url: String): Boolean {
             val low = url.substringBefore('|').trim().lowercase()
-            return low.startsWith("rtsp://") || low.startsWith("rtmp://") || low.startsWith("rtmps://") ||
-                low.startsWith("udp://") || low.startsWith("rtp://") || low.startsWith("mms://")
+            return low.startsWith("rtsp://") || low.startsWith("rtsps://") ||
+                low.startsWith("rtmp://") || low.startsWith("rtmps://") ||
+                low.startsWith("udp://") || low.startsWith("rtp://") ||
+                low.startsWith("mms://") || low.startsWith("mmsh://") ||
+                low.startsWith("icy://") || low.startsWith("icecast://") || low.startsWith("shout://")
         }
     }
 
@@ -58,9 +61,9 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         if (isFile) {
             val mime = runCatching { ctx.contentResolver.getType(Uri.parse(source)) }.getOrNull() ?: ""
             if (mime.startsWith("video/", ignoreCase = true) || mime.startsWith("audio/", ignoreCase = true)) return true
-            return isVideoExtension(source)
+            return isVideoExtension(source) || isLiveExtension(source)
         }
-        return isVideoExtension(source)
+        return isVideoExtension(source) || isLiveExtension(source)
     }
 
     /**
@@ -327,17 +330,17 @@ class Repo(private val ctx: Context, private val db: AppDb) {
             var redirects = 0
             var retryNext = false
             while (true) {
-                val c = URL(url).openConnection() as HttpURLConnection
-                try {
-                    c.connectTimeout = 20_000
-                    c.readTimeout = 30_000
-                    c.instanceFollowRedirects = false
-                    c.setRequestProperty("User-Agent", agent)
-                    c.setRequestProperty("Accept", "*/*")
-                    c.setRequestProperty("Accept-Language", "en-US,en;q=0.9,ar;q=0.8")
-                    val code = c.responseCode
+                val req = okhttp3.Request.Builder()
+                    .url(url)
+                    .header("User-Agent", agent)
+                    .header("Accept", "*/*")
+                    .header("Accept-Language", "en-US,en;q=0.9,ar;q=0.8")
+                    .build()
+                val resp = DohClient.client.newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(req).execute()
+                resp.use { r ->
+                    val code = r.code
                     if (code in 300..399) {
-                        val loc = c.getHeaderField("Location")?.trim()?.replace(" ", "%20")
+                        val loc = r.header("Location")?.trim()?.replace(" ", "%20")
                             ?: throw ImportException("إعادة توجيه غير صالحة")
                         url = URL(URL(url), loc).toString()
                         if (++redirects > 12) throw ImportException("تحويلات كثيرة جدًا")
@@ -355,7 +358,8 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                             else -> "فشل التحميل (رمز $code)"
                         }
                     )
-                    val ct = (c.contentType ?: "").lowercase()
+                    val body = r.body ?: throw ImportException("الرد فارغ من السيرفر")
+                    val ct = (r.header("Content-Type") ?: "").lowercase()
                     val isPlaylistType = ct.contains("mpegurl") || ct.contains("m3u") ||
                         url.substringBefore('?').lowercase().let { it.endsWith(".m3u") || it.endsWith(".m3u8") }
                     if (!isPlaylistType) {
@@ -363,10 +367,10 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                             return FetchOutcome.DIRECT_LIVE_STREAM
                         }
                         if (ct.startsWith("video/") || ct.startsWith("audio/")) {
-                            return if (c.contentLengthLong <= 0L) FetchOutcome.DIRECT_LIVE_STREAM else FetchOutcome.DIRECT_VIDEO
+                            return if (body.contentLength() <= 0L) FetchOutcome.DIRECT_LIVE_STREAM else FetchOutcome.DIRECT_VIDEO
                         }
                     }
-                    c.inputStream.use { i ->
+                    body.byteStream().use { i ->
                         // Sniff initial bytes before downloading to avoid hanging on infinite raw TS/octet-stream live feeds.
                         val probe = ByteArray(4096)
                         var read = 0
@@ -382,8 +386,6 @@ class Repo(private val ctx: Context, private val db: AppDb) {
                         copyCounting(i, out, probe, read, onDownload)
                     }
                     return FetchOutcome.PLAYLIST_FILE
-                } finally {
-                    c.disconnect()
                 }
             }
             if (!retryNext) break
@@ -436,7 +438,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
         o.put("settings", JSONObject()
             .put("theme", settings.theme).put("mode", settings.mode).put("maxHeight", settings.maxHeight)
             .put("autoUpdate", settings.autoUpdate).put("pin", settings.pin)
-            .put("mirror", settings.mirror).put("flip", settings.flip).put("lockRotation", settings.lockRotation).put("sortAlpha", settings.sortAlpha)
+            .put("mirror", settings.mirror).put("flip", settings.flip).put("lockRotation", settings.lockRotation).put("sortAlpha", settings.sortAlpha).put("useDoh", settings.useDoh)
             .put("activePlaylistSource", activeSrc)
             .put("lastUrl", settings.lastUrl).put("lastName", settings.lastName).put("lastLogo", settings.lastLogo))
         val pls = JSONArray()
@@ -491,6 +493,7 @@ class Repo(private val ctx: Context, private val db: AppDb) {
             if (st.has("mirror")) prefs.setMirror(st.getBoolean("mirror"))
             if (st.has("flip")) prefs.setFlip(st.getBoolean("flip"))
             if (st.has("sortAlpha")) prefs.setSortAlpha(st.getBoolean("sortAlpha"))
+            if (st.has("useDoh")) prefs.setUseDoh(st.getBoolean("useDoh"))
             if (st.has("lockRotation")) prefs.setLockRotation(st.getBoolean("lockRotation"))
             val lu = st.optString("lastUrl", "")
             if (lu.isNotBlank()) prefs.setLast(lu, st.optString("lastName", ""), st.optString("lastLogo", "").ifBlank { null })

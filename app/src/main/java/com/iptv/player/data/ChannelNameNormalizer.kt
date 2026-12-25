@@ -24,6 +24,8 @@ object ChannelNameNormalizer {
         RegexOption.IGNORE_CASE,
     )
 
+    private val LEADING_NUMBER = Regex("""^(?:#|ch\.?|channel\s*)?\d{1,5}\s*[\-|:/•–—\.)]+\s*(?=\S)""", RegexOption.IGNORE_CASE)
+    private val PURE_NUMBER_OR_PUNCT = Regex("""^[\d\s\-|:/•–—_.#]+$""")
     private val MULTI_SPACE = Regex("""\s+""")
     private val EDGE_SEP = Regex("""^[\s\-|:/•–—_]+|[\s\-|:/•–—_]+$""")
 
@@ -31,8 +33,43 @@ object ChannelNameNormalizer {
         """(?i)(?:^|[\s\(\[\{\-|:/•–—])(4K|UHD|Full\s*HD|FHD|HD|SD|LOW|HEVC|H\.?265|1080p|720p|480p|360p|50\s*FPS|60\s*FPS|VIP|Backup|احتياطي)(?=$|[\s\)\]\}\-|:/•–—])"""
     )
 
+    /** Removes noisy leading channel numbers/separators (e.g. "01 - MBC 1" -> "MBC 1") while keeping real names like "MBC 1". */
+    fun cleanDisplayName(raw: String): String {
+        val trimmed = MULTI_SPACE.replace(raw.trim(), " ")
+        if (trimmed.isEmpty()) return ""
+        val stripped = LEADING_NUMBER.replace(trimmed, "").trim()
+        val cleaned = EDGE_SEP.replace(stripped, "").trim()
+        return cleaned.ifBlank { trimmed }
+    }
+
+    /** Returns true when a name is only digits/punctuation (e.g. "1001" or "02 - ") rather than a readable channel name. */
+    fun isMostlyNumeric(raw: String?): Boolean {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty()) return true
+        return PURE_NUMBER_OR_PUNCT.matches(s)
+    }
+
+    /**
+     * Returns a clear channel name for display in lists/favorites.
+     * Strips noisy leading numbers ("01 - MBC 1" -> "MBC 1"). If the saved name itself is just a
+     * number (e.g. "1", "2"), falls back to a readable name from the stream URL when available.
+     */
+    fun displayName(raw: String, url: String? = null): String {
+        val cleaned = cleanDisplayName(raw)
+        if (!isMostlyNumeric(cleaned)) return cleaned
+        if (!url.isNullOrBlank()) {
+            val filePart = url.substringBefore('|').substringAfterLast('/').substringBefore('?').substringBeforeLast('.')
+            val decoded = runCatching { java.net.URLDecoder.decode(filePart, "UTF-8") }.getOrDefault(filePart)
+                .replace('_', ' ').replace('-', ' ').trim()
+            if (decoded.isNotBlank() && !isMostlyNumeric(decoded)) {
+                return cleanDisplayName(decoded)
+            }
+        }
+        return cleaned.ifBlank { raw.trim() }
+    }
+
     fun baseName(raw: String): String {
-        val trimmed = raw.trim()
+        val trimmed = cleanDisplayName(raw)
         if (trimmed.isEmpty()) return ""
         var s = trimmed
         s = BRACKETED_META.replace(s, " ")
@@ -74,8 +111,14 @@ object ChannelNameNormalizer {
             path.endsWith(".mp4") -> "MP4"
             path.endsWith(".mkv") -> "MKV"
             path.endsWith(".flv") -> "FLV"
+            path.endsWith(".mp3") -> "MP3"
+            path.endsWith(".aac") || path.endsWith(".m4a") -> "AAC"
+            path.endsWith(".ogg") || path.endsWith(".opus") -> "OGG"
+            path.endsWith(".flac") -> "FLAC"
+            path.endsWith(".wav") -> "WAV"
             full.startsWith("rtmp://") || full.startsWith("rtmps://") -> "RTMP"
-            full.startsWith("rtsp://") -> "RTSP"
+            full.startsWith("rtsp://") || full.startsWith("rtsps://") -> "RTSP"
+            full.startsWith("icy://") || full.startsWith("icecast://") || full.startsWith("shout://") -> "RADIO"
             full.startsWith("https://") -> "HTTPS"
             full.startsWith("http://") -> "HTTP"
             else -> "STREAM"

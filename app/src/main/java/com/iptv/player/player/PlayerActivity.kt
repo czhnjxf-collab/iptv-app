@@ -103,7 +103,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.iptv.player.data.DohClient
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -111,6 +112,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -133,15 +136,21 @@ class PlayerActivity : ComponentActivity() {
             "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
             "Lavf/60.3.100",
             "IPTVSmartersPro",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "okhttp/4.12.0",
         )
 
-        /** Format fallback sequence when container parsing fails on extensionless/tokenized URLs. */
+        /** Format fallback sequence covering TV & radio streams on extensionless/tokenized URLs. */
         private val MIME_PROBES = listOf<String?>(
             null,                           // Auto-detect via tuned DefaultExtractorsFactory
             MimeTypes.VIDEO_MP2T,           // Raw MPEG-TS (Xtream / tokenized live streams)
             MimeTypes.APPLICATION_M3U8,     // HLS
             MimeTypes.APPLICATION_MPD,      // DASH
             MimeTypes.APPLICATION_SS,       // SmoothStreaming
+            MimeTypes.VIDEO_FLV,            // FLV live streams
+            MimeTypes.AUDIO_MPEG,           // Radio MP3 / Icecast / Shoutcast
+            MimeTypes.AUDIO_AAC,            // Radio AAC / ADTS
+            MimeTypes.AUDIO_OGG,            // Radio OGG / Opus
         )
 
         fun start(
@@ -162,7 +171,7 @@ class PlayerActivity : ComponentActivity() {
     private class Quality(val height: Int, val group: Tracks.Group, val index: Int, val bitrate: Int)
 
     private lateinit var exo: ExoPlayer
-    private lateinit var httpFactory: DefaultHttpDataSource.Factory
+    private lateinit var httpFactory: OkHttpDataSource.Factory
     private val app get() = application as IptvApp
     private val dao get() = app.db.dao()
 
@@ -229,6 +238,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             val settings = app.prefs.flow.first()
             maxHeightCap = settings.maxHeight
+            DohClient.enabled = settings.useDoh
             mirror = settings.mirror
             flip = settings.flip
             lockRot = settings.lockRotation
@@ -252,12 +262,8 @@ class PlayerActivity : ComponentActivity() {
     // ───────────── player setup ─────────────
 
     private fun buildPlayer(): ExoPlayer {
-        httpFactory = DefaultHttpDataSource.Factory()
+        httpFactory = OkHttpDataSource.Factory(DohClient.client)
             .setUserAgent(USER_AGENTS[0])
-            .setAllowCrossProtocolRedirects(true)
-            .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(25_000)
 
         // DefaultDataSource delegates http/https to httpFactory and handles content:// and file:// local videos.
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
@@ -265,6 +271,8 @@ class PlayerActivity : ComponentActivity() {
         // Tuned extractors for raw IPTV MPEG-TS (tokenized/extensionless streams), H.264/HEVC, AC3/EAC3/DTS/MP2/AAC.
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
+            .setAdtsExtractorFlags(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+            .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
                     DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
@@ -333,6 +341,11 @@ class PlayerActivity : ComponentActivity() {
                     if (mimeProbeIndex == 0) {
                         uaIndex = (uaIndex + 1) % USER_AGENTS.size
                     }
+                } else if (!isLocal) {
+                    uaIndex = (uaIndex + 1) % USER_AGENTS.size
+                    if (uaIndex == 0) {
+                        mimeProbeIndex = (mimeProbeIndex + 1) % MIME_PROBES.size
+                    }
                 } else {
                     uaIndex = (uaIndex + 1) % USER_AGENTS.size
                 }
@@ -348,23 +361,34 @@ class PlayerActivity : ComponentActivity() {
         return p
     }
 
+    private fun normalizeScheme(url: String): String = when {
+        url.startsWith("icy://", true) -> "http://" + url.substring(6)
+        url.startsWith("icecast://", true) -> "http://" + url.substring(10)
+        url.startsWith("shout://", true) -> "http://" + url.substring(8)
+        url.startsWith("mmsh://", true) -> "http://" + url.substring(7)
+        else -> url
+    }
+
     private fun parseStreamUrl(raw: String): Pair<String, Map<String, String>> {
         val clean = raw.trim()
         val pipeIdx = clean.indexOf('|')
-        if (pipeIdx < 0) return clean to emptyMap()
-        val baseUrl = clean.substring(0, pipeIdx).trim()
+        if (pipeIdx < 0) return normalizeScheme(clean) to emptyMap()
+        val baseUrl = normalizeScheme(clean.substring(0, pipeIdx).trim())
         val params = clean.substring(pipeIdx + 1)
-        val headers = HashMap<String, String>()
+        val headers = LinkedHashMap<String, String>()
         for (part in params.split('&')) {
             val eq = part.indexOf('=')
             if (eq <= 0) continue
             val k = Uri.decode(part.substring(0, eq).trim())
             val v = Uri.decode(part.substring(eq + 1).trim())
+            if (k.isBlank() || v.isBlank()) continue
             when (k.lowercase()) {
                 "user-agent", "user_agent", "ua" -> headers["User-Agent"] = v
                 "referer", "referrer" -> headers["Referer"] = v
                 "origin" -> headers["Origin"] = v
                 "cookie" -> headers["Cookie"] = v
+                "authorization" -> headers["Authorization"] = v
+                else -> headers[k] = v
             }
         }
         return baseUrl to headers
@@ -379,7 +403,12 @@ class PlayerActivity : ComponentActivity() {
                 query.contains("output=m3u8") || query.contains("output=hls") -> MimeTypes.APPLICATION_M3U8
             path.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
             path.endsWith(".ism") || path.endsWith(".isml") || path.contains("/manifest") -> MimeTypes.APPLICATION_SS
-            path.endsWith(".ts") || path.endsWith(".m2ts") -> MimeTypes.VIDEO_MP2T
+            path.endsWith(".ts") || path.endsWith(".m2ts") || path.endsWith(".mts") ||
+                query.contains("output=ts") || query.contains("output=mpegts") -> MimeTypes.VIDEO_MP2T
+            path.endsWith(".flv") -> MimeTypes.VIDEO_FLV
+            path.endsWith(".mp3") -> MimeTypes.AUDIO_MPEG
+            path.endsWith(".aac") || path.endsWith(".m4a") -> MimeTypes.AUDIO_AAC
+            path.endsWith(".ogg") || path.endsWith(".opus") -> MimeTypes.AUDIO_OGG
             else -> null
         }
     }

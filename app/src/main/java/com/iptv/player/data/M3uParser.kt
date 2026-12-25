@@ -2,6 +2,8 @@ package com.iptv.player.data
 
 import java.io.BufferedReader
 import java.net.URL
+import java.net.URLDecoder
+import org.json.JSONObject
 
 data class Parsed(
     val name: String,
@@ -27,11 +29,11 @@ object M3uParser {
 
         var name: String? = null
         var tvgName: String? = null
+        var tvgId: String? = null
         var logo: String? = null
         var group: String? = null
         var extGrp: String? = null
-        var vlcUa: String? = null
-        var vlcRef: String? = null
+        val pendingHeaders = LinkedHashMap<String, String>()
 
         while (true) {
             val raw = reader.readLine() ?: break
@@ -44,6 +46,7 @@ object M3uParser {
                     var gTitle: String? = null
                     var lg: String? = null
                     var tn: String? = null
+                    var tid: String? = null
                     for (m in ATTR.findAll(line)) {
                         lastAttrEnd = m.range.last
                         val value = m.groupValues[2].ifEmpty { m.groupValues[3] }
@@ -51,6 +54,7 @@ object M3uParser {
                             "group-title" -> gTitle = value
                             "tvg-logo" -> lg = value
                             "tvg-name" -> tn = value
+                            "tvg-id" -> tid = value
                         }
                     }
                     val comma = line.indexOf(',', lastAttrEnd + 1)
@@ -58,27 +62,40 @@ object M3uParser {
                     group = gTitle
                     logo = lg
                     tvgName = tn
+                    tvgId = tid
                 } else if (line.startsWith("#EXTGRP:", ignoreCase = true)) {
                     extGrp = line.substring(8).trim()
                 } else if (line.startsWith("#EXTVLCOPT:", ignoreCase = true)) {
                     val opt = line.substring(11).trim()
                     when {
                         opt.startsWith("http-user-agent=", ignoreCase = true) ->
-                            vlcUa = opt.substringAfter('=').trim()
-                        opt.startsWith("http-referrer=", ignoreCase = true) ->
-                            vlcRef = opt.substringAfter('=').trim()
+                            opt.substringAfter('=').trim().trim('"').takeIf { it.isNotBlank() }?.let { pendingHeaders["User-Agent"] = it }
+                        opt.startsWith("http-referrer=", ignoreCase = true) || opt.startsWith("http-referer=", ignoreCase = true) ->
+                            opt.substringAfter('=').trim().trim('"').takeIf { it.isNotBlank() }?.let { pendingHeaders["Referer"] = it }
+                        opt.startsWith("http-origin=", ignoreCase = true) ->
+                            opt.substringAfter('=').trim().trim('"').takeIf { it.isNotBlank() }?.let { pendingHeaders["Origin"] = it }
+                        opt.startsWith("http-cookie=", ignoreCase = true) ->
+                            opt.substringAfter('=').trim().trim('"').takeIf { it.isNotBlank() }?.let { pendingHeaders["Cookie"] = it }
+                    }
+                } else if (line.startsWith("#EXTHTTP:", ignoreCase = true)) {
+                    val rawJson = line.substring(9).trim()
+                    runCatching {
+                        val obj = JSONObject(rawJson)
+                        val keys = obj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = obj.optString(k).trim()
+                            if (v.isNotBlank()) pendingHeaders[k] = v
+                        }
                     }
                 }
                 continue
             }
 
             val resolvedUrl = resolveUrl(line, baseUrl) ?: continue
-            val finalUrl = if (!resolvedUrl.contains('|') && (vlcUa != null || vlcRef != null)) {
-                val headers = buildList {
-                    vlcUa?.takeIf { it.isNotBlank() }?.let { add("User-Agent=$it") }
-                    vlcRef?.takeIf { it.isNotBlank() }?.let { add("Referer=$it") }
-                }
-                if (headers.isEmpty()) resolvedUrl else "$resolvedUrl|${headers.joinToString("&")}"
+            val finalUrl = if (!resolvedUrl.contains('|') && pendingHeaders.isNotEmpty()) {
+                val headers = pendingHeaders.entries.joinToString("&") { "${it.key}=${it.value}" }
+                "$resolvedUrl|$headers"
             } else {
                 resolvedUrl
             }
@@ -86,13 +103,11 @@ object M3uParser {
             val g = group?.takeIf { it.isNotBlank() }
                 ?: extGrp?.takeIf { it.isNotBlank() }
                 ?: UNCATEGORIZED
-            val n = name?.takeIf { it.isNotBlank() }
-                ?: tvgName?.takeIf { it.isNotBlank() }
-                ?: resolvedUrl.substringBefore('|').substringAfterLast('/').substringBefore('?').ifBlank { resolvedUrl }
+            val n = pickDisplayName(name, tvgName, tvgId, resolvedUrl)
 
             batch.add(Parsed(n, finalUrl, normLogo(logo), g, guessKind(resolvedUrl, g)))
             total++
-            name = null; tvgName = null; logo = null; group = null; vlcUa = null; vlcRef = null
+            name = null; tvgName = null; tvgId = null; logo = null; group = null; pendingHeaders.clear()
 
             if (batch.size >= batchSize) {
                 onBatch(batch)
@@ -101,6 +116,40 @@ object M3uParser {
         }
         if (batch.isNotEmpty()) onBatch(batch)
         return total
+    }
+
+    /**
+     * Picks the clearest human-readable channel name like VLC does:
+     * prefers descriptive tvg-name over purely numeric/code names, cleans noisy leading list numbers,
+     * and falls back cleanly to tvg-id or URL-decoded filename.
+     */
+    private fun pickDisplayName(rawName: String?, tvgName: String?, tvgId: String?, resolvedUrl: String): String {
+        val cleanRaw = rawName?.trim()?.takeIf { it.isNotBlank() }?.let { ChannelNameNormalizer.cleanDisplayName(it) }
+        val cleanTvg = tvgName?.trim()?.takeIf { it.isNotBlank() }?.let { ChannelNameNormalizer.cleanDisplayName(it) }
+
+        val readable = when {
+            !cleanTvg.isNullOrBlank() && (cleanRaw.isNullOrBlank() || ChannelNameNormalizer.isMostlyNumeric(cleanRaw)) -> cleanTvg
+            !cleanRaw.isNullOrBlank() && !ChannelNameNormalizer.isMostlyNumeric(cleanRaw) -> cleanRaw
+            !cleanTvg.isNullOrBlank() && !ChannelNameNormalizer.isMostlyNumeric(cleanTvg) -> cleanTvg
+            else -> null
+        }
+        if (!readable.isNullOrBlank()) return readable
+
+        val fromId = tvgId?.trim()
+            ?.takeIf { it.isNotBlank() && !ChannelNameNormalizer.isMostlyNumeric(it) }
+            ?.replace(Regex("\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
+            ?.replace('_', ' ')
+            ?.trim()
+        if (!fromId.isNullOrBlank()) return fromId
+
+        val fromUrl = resolvedUrl.substringBefore('|').substringAfterLast('/').substringBefore('?').substringBeforeLast('.')
+        val decoded = runCatching { URLDecoder.decode(fromUrl, "UTF-8") }.getOrDefault(fromUrl)
+            .replace('_', ' ').replace('-', ' ').trim()
+        if (decoded.isNotBlank() && !ChannelNameNormalizer.isMostlyNumeric(decoded)) return decoded
+
+        return cleanTvg?.takeIf { it.isNotBlank() }
+            ?: cleanRaw?.takeIf { it.isNotBlank() }
+            ?: decoded.ifBlank { resolvedUrl }
     }
 
     /** Accepts http(s) and protocol-relative logo URLs; anything else (data:, relative paths) is dropped. */

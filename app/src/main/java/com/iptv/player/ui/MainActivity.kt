@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
             if (s == null) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF010346)))
             } else {
+                com.iptv.player.data.DohClient.enabled = s.useDoh
                 val dark = when (s.mode) {
                     1 -> false
                     2 -> true
@@ -280,12 +281,13 @@ private fun MoreScreen(vm: MainVM, s: Settings, onAdd: () -> Unit, onOpen: () ->
     var sub by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("المفضلة", "القوائم", "الإعدادات").forEachIndexed { i, t -> Chip(t, sub == i) { sub = i } }
+            listOf("المفضلة", "بدون نجوم", "القوائم", "الإعدادات").forEachIndexed { i, t -> Chip(t, sub == i) { sub = i } }
         }
         Box(Modifier.weight(1f)) {
             when (sub) {
-                0 -> FavoritesScreen(vm)
-                1 -> PlaylistsScreen(vm, onAdd = onAdd, onOpen = onOpen)
+                0 -> FavoritesScreen(vm, showStars = true)
+                1 -> FavoritesScreen(vm, showStars = false)
+                2 -> PlaylistsScreen(vm, onAdd = onAdd, onOpen = onOpen)
                 else -> SettingsScreen(vm, s)
             }
         }

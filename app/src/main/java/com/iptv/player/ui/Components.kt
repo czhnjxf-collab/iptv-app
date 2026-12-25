@@ -342,17 +342,19 @@ fun ChannelRow(
     logo: String?,
     isFav: Boolean,
     nowPlaying: Boolean = false,
+    showFav: Boolean = true,
     onClick: () -> Unit,
     onFav: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val displayName = remember(name) { ChannelNameNormalizer.cleanDisplayName(name).ifBlank { name } }
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(52.dp), contentAlignment = Alignment.CenterStart) {
-                if (num != null && num > 0) {
+            if (num != null && num > 0) {
+                Box(Modifier.width(52.dp), contentAlignment = Alignment.CenterStart) {
                     val label = remember(num) { "%03d".format(num) }
                     Text(
                         label,
@@ -363,7 +365,7 @@ fun ChannelRow(
                     )
                 }
             }
-            Logo(logo, name, 46.dp)
+            Logo(logo, displayName, 46.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -372,19 +374,23 @@ fun ChannelRow(
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                         color = if (nowPlaying) cs.primary else cs.onSurface,
                     )
                 }
                 Text(group, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = cs.onSurfaceVariant)
             }
-            IconButton(onClick = onFav) {
-                Icon(
-                    if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                    contentDescription = null,
-                    tint = if (isFav) cs.primary else cs.onSurfaceVariant,
-                )
+            if (showFav) {
+                IconButton(onClick = onFav) {
+                    Icon(
+                        if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                        contentDescription = null,
+                        tint = if (isFav) cs.primary else cs.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
             }
         }
         Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(0.5.dp).background(cs.outline.copy(alpha = 0.3f)))

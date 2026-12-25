@@ -135,6 +135,7 @@ fun ChannelInfoSheet(c: Channel, onDismiss: () -> Unit) {
 fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Unit, onFav: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val q = remember(c.id) { ChannelNameNormalizer.extractQualityTag(c.name) }
+    val displayName = remember(c.id, c.name, c.url) { ChannelNameNormalizer.displayName(c.name, c.url) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp)).background(cs.surface)
@@ -142,10 +143,10 @@ fun ChannelItem(c: Channel, isFav: Boolean, onPlay: () -> Unit, onInfo: () -> Un
             .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Logo(c.logo, c.name, 48.dp)
+        Logo(c.logo, displayName, 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = cs.onSurface)
+            Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = cs.onSurface)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.groupTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
                 if (q != null) {

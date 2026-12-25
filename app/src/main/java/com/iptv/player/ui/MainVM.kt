@@ -284,6 +284,10 @@ class MainVM(app: Application) : AndroidViewModel(app) {
 
     // ---- settings ----
     fun setSortAlpha(b: Boolean) = viewModelScope.launch { prefs.setSortAlpha(b) }
+    fun setUseDoh(b: Boolean) = viewModelScope.launch {
+        com.iptv.player.data.DohClient.enabled = b
+        prefs.setUseDoh(b)
+    }
 
     /** Moves a favorite up (-1) or down (+1) by rewriting the saved times in the new order. */
     fun moveFavorite(url: String, dir: Int) {
