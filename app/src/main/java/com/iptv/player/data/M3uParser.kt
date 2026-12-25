@@ -45,12 +45,14 @@ object M3uParser {
             if (line.isEmpty()) continue
 
             if (line.equals("[playlist]", ignoreCase = true)) continue
-            PLS_FILE.matchEntire(line)?.let { m ->
-                plsFiles[m.groupValues[1]] = m.groupValues[2].trim()
+            val plsFileMatch = PLS_FILE.matchEntire(line)
+            if (plsFileMatch != null) {
+                plsFiles[plsFileMatch.groupValues[1]] = plsFileMatch.groupValues[2].trim()
                 continue
             }
-            PLS_TITLE.matchEntire(line)?.let { m ->
-                plsTitles[m.groupValues[1]] = m.groupValues[2].trim()
+            val plsTitleMatch = PLS_TITLE.matchEntire(line)
+            if (plsTitleMatch != null) {
+                plsTitles[plsTitleMatch.groupValues[1]] = plsTitleMatch.groupValues[2].trim()
                 continue
             }
 
@@ -163,7 +165,7 @@ object M3uParser {
 
         val fromId = tvgId?.trim()
             ?.takeIf { it.isNotBlank() && !ChannelNameNormalizer.isMostlyNumeric(it) }
-            ?.replace(Regex("\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("\\.[a-z]{2,3}$", RegexOption.IGNORE_CASE), "")
             ?.replace('_', ' ')
             ?.trim()
         if (!fromId.isNullOrBlank()) return fromId

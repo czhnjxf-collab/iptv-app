@@ -95,7 +95,7 @@ object ChannelNameNormalizer {
                 .replace(Regex("^(?:live|ch|channel)[-_]", RegexOption.IGNORE_CASE), "")
                 .replace('_', ' ')
                 .replace('-', ' ')
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("\\s+"), " ")
                 .trim()
             val low = stripped.lowercase()
             if (stripped.isBlank() || isMostlyNumeric(stripped)) continue
